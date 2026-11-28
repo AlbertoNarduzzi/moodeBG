@@ -29,17 +29,6 @@ var filteredAlbumCovers = [];
 
 var miscLibOptions = [];
 
-var htmlEntityMap = {
-  '&': '&amp;',
-  '<': '&lt;',
-  '>': '&gt;',
-  '"': '&quot;',
-  "'": '&#39;',
-  '/': '&#x2F;',
-  '`': '&#x60;',
-  '=': '&#x3D;'
-};
-
 // Shim for older Browsers that don't support Object.values
 if (!Object.values) {
     Object.defineProperty(Object, 'values', {
@@ -1282,7 +1271,7 @@ $('#database-radio').on('click', 'img', function(e) {
 	storeRadioPos(UI.radioPos)
 
     if (UI.dbEntry[3].substr(0, 3) == 'ra-') {
-        $('#' + UI.dbEntry[3]).removeClass('active');
+        if (UI.dbEntry[3]) {$('#' + UI.dbEntry[3]).removeClass('active');}
     } else {
         $('.database-radio li').removeClass('active');
     }
@@ -1572,7 +1561,7 @@ $('#database-playlist').on('click', 'img', function(e) {
 	storePlaylistPos(UI.playlistPos)
 
     if (UI.dbEntry[3].substr(0, 9) == 'pl-entry-') {
-        $('#' + UI.dbEntry[3]).removeClass('active');
+        if (UI.dbEntry[3]) {$('#' + UI.dbEntry[3]).removeClass('active');}
     }
     UI.dbEntry[3] = $(this).parents('li').attr('id');
     $(this).parents('li').addClass('active');
@@ -1592,7 +1581,7 @@ $('#database-playlist').on('click', 'img', function(e) {
                     for (i = 0; i < data['items'].length; i++) {
 						output += '<li id="pl-item-' + (i + 1) + '" class="pl-item" ';
 						output += 'data-toggle="context" data-target="#context-menu-view-pl-contents" ';
-						output += 'data-path="' + data['items'][i]['path'] + '">';
+						output += 'data-path="' + encodeHTMLEntities(data['items'][i]['path']) + '">';
 						output += '<span class="pl-item-line1">' + data['items'][i]['name'] + '</span>';
 						output += '<span class="pl-item-line2">' + data['items'][i]['line2'] + '</span>';
 						output += '</li>';
@@ -1647,7 +1636,7 @@ $('#btn-upd-playlist-manager').click(function(e) {
 
 // Click lib coverart
 $('#lib-coverart-img').click(function(e) {
-	UI.dbEntry[0] =  $.isNumeric(UI.dbEntry[0]) ? UI.dbEntry[0] : 0;
+	UI.dbEntry[0] =  !isNaN(UI.dbEntry[0] - parseFloat(UI.dbEntry[0])) ? UI.dbEntry[0] : 0;
     $('#songsList li, #songsList .lib-disc a').removeClass('active');
 	$('img.lib-coverart').addClass('active'); // add highlight
 	$('#tracklist-toggle').hide();
@@ -1660,9 +1649,9 @@ $('#songsList').on('click', '.lib-disc', function(e) {
 	var discNum = $(this).text().split(' '); // DISC 1
 	$('#lib-disc-' + discNum[1] + ' a').addClass('active');
 
-    var headingAlbum = $(this).attr('heading-album');
+    var headingAlbum = encodeHTMLEntities($(this).attr('heading-album'));
     var headingDisc = $(this).attr('heading-disc');
-    var headingComment = $(this).attr('heading-comment');
+    var headingComment = encodeHTMLEntities($(this).attr('heading-comment'));
     var headingKey = $(this).attr('heading-key');
 
 	filteredSongsDisc.length = 0;
@@ -1688,7 +1677,7 @@ $('#songsList').on('click', '.lib-album-heading', function(e) {
 	$('#lib-album-' + albumNum[2] + ' a').addClass('active');
 
     var headingAlbum = encodeHTMLEntities($(this).attr('heading-album'));
-    var headingComment = $(this).attr('heading-comment');
+    var headingComment = encodeHTMLEntities($(this).attr('heading-comment'));
     var headingKey = $(this).attr('heading-mb-album-id');
 
 	filteredSongsAlbum.length = 0;
@@ -1893,7 +1882,7 @@ $('#context-menu-lib-item a').click(function(e) {
             audioInfo('track_info', filteredSongs[UI.dbEntry[0]].file);
             break;
         case 'get_playlist_names':
-            renderPlaylistNames({'name': filteredSongs[UI.dbEntry[0]].title, 'files':[filteredSongs[UI.dbEntry[0]].file]});
+            renderPlaylistNames({'name': decodeHTMLEntities(filteredSongs[UI.dbEntry[0]].title), 'files':[filteredSongs[UI.dbEntry[0]].file]});
             $('#addto-playlist-name-new').val('');
             $('#add-to-playlist-modal').modal();
             break;
@@ -1902,7 +1891,7 @@ $('#context-menu-lib-item a').click(function(e) {
 
 // Click coverart context menu item
 $('#context-menu-lib-album a').click(function(e) {
-	UI.dbEntry[0] = $.isNumeric(UI.dbEntry[0]) ? UI.dbEntry[0] : 0;
+	UI.dbEntry[0] = !isNaN(UI.dbEntry[0] - parseFloat(UI.dbEntry[0])) ? UI.dbEntry[0] : 0;
 
 	if (!$('.album-view-button').hasClass('active')) {
 		$('#lib-song-' + (UI.dbEntry[0] + 1).toString()).removeClass('active');
@@ -1942,7 +1931,7 @@ $('#context-menu-lib-album a').click(function(e) {
             showHideTracks(false);
             break;
         case 'get_playlist_names':
-            var name = $('#tagview-text-cover').text() == '' ? filteredSongs[0].album : $('#tagview-text-cover').text();
+            var name = $('#tagview-text-cover').text() == '' ? decodeHTMLEntities(filteredSongs[0].album) : $('#tagview-text-cover').text();
             renderPlaylistNames({'name': name, 'files': files});
             $('#addto-playlist-name-new').val('');
             $('#add-to-playlist-modal').modal();
@@ -1972,7 +1961,7 @@ $('#context-menu-lib-disc a').click(function(e) {
     		sendQueueCmd('clear_play_group', files);
             break;
         case 'get_playlist_names':
-            renderPlaylistNames({'name': filteredSongsDisc[0].album, 'files': files});
+            renderPlaylistNames({'name': decodeHTMLEntities(filteredSongsDisc[0].album), 'files': files});
             $('#addto-playlist-name-new').val('');
             $('#add-to-playlist-modal').modal();
             break;
@@ -2001,7 +1990,7 @@ $('#context-menu-lib-album-heading a').click(function(e) {
     		sendQueueCmd('clear_play_group', files);
             break;
         case 'get_playlist_names':
-            renderPlaylistNames({'name': filteredSongsAlbum[0].album, 'files': files});
+            renderPlaylistNames({'name': decodeHTMLEntities(filteredSongsAlbum[0].album), 'files': files});
             $('#addto-playlist-name-new').val('');
             $('#add-to-playlist-modal').modal();
             break;
@@ -2064,19 +2053,4 @@ function showHideTracks(posChange) {
     }
 
     customScroll('albumcovers', UI.libPos[1], 200);
-}
-
-function encodeHTMLEntities(str) {
-    return String(str).replace(/[&<>"'`=\/]/g, function (s) {
-        return htmlEntityMap[s];
-    });
-}
-function decodeHTMLEntities(str) {
-    var element = document.createElement('div');
-
-    element.innerHTML = str;
-    str = element.textContent;
-    element.textContent = '';
-
-    return str;
 }

@@ -128,8 +128,8 @@ if ($userId != NO_USERID_DEFINED) {
 		// First boot import
 		sysCmd('cp -f /usr/share/moode-player/boot/firmware/config.txt /boot/firmware/');
 		// Patch cmdline.txt for headphone jack enable
-		if (!str_contains(file_get_contents(BOOT_CMDLINE_TXT), CFG_PI_HEADPHONES_ENABLE)) {
-			sysCmd('sed -i "s/$/ ' . CFG_PI_HEADPHONES_ENABLE . '/" ' . BOOT_CMDLINE_TXT);
+		if (!str_contains(file_get_contents(BOOT_CMDLINE_TXT), CFG_PI_HEADPHONE_JACK_ENABLE)) {
+			sysCmd('sed -i "s/$/ ' . CFG_PI_HEADPHONE_JACK_ENABLE . '/" ' . BOOT_CMDLINE_TXT);
 		}
 		// Reboot
 		sysCmd('reboot');
@@ -470,14 +470,15 @@ if (file_exists('/etc/NetworkManager/system-connections/preconfigured.nmconnecti
 if (!isset($_SESSION['approto'])) {
 	$_SESSION['approto'] = 'rsn';
 }
-// NOTE: Fix for Pi-3B Hotspot fail (use wpa instead of rsn protocol)
+// NOTE: Workaround for Pi-3B Hotspot fail (use WPA instead of RSN protocol)
 $_SESSION['approto'] = $_SESSION['pi_type'] == '3B' ? 'wpa' : 'rsn';
 sysCmd("sed -i 's/proto=.*/proto=" . $_SESSION['approto'] . "/' /etc/NetworkManager/system-connections/Hotspot.nmconnection");
+sysCmd('nmcli connection load /etc/NetworkManager/system-connections/Hotspot.nmconnection');
 
 // Ethernet
 workerLog('worker: Eth0');
 if (!isset($_SESSION['eth0chk'])) {
-	$_SESSION['eth0chk'] == '0';
+	$_SESSION['eth0chk'] = '0';
 }
 $eth0 = sysCmd('ip addr list | grep eth0');
 if (empty($eth0)) {
@@ -1426,7 +1427,7 @@ if (0 === preg_match('/^((?!:\d+).)*$/', $_SESSION['local_display_url'])) {
 }
 $kioskUrl = $_SESSION['local_display_url'];
 $kioskUrl .= (strpos($kioskUrl, '?') === false ? '?' : '&') . 'kiosk=1';
-sysCmd("sed -i 's|--app.*|--app=\"" . str_replace('&', '\&', $kioskUrl) . "\" \\\\|' " . $_SESSION['home_dir'] . '/.xinitrc');
+sysCmdSed('s|--app.*|--app="' . addcslashes(addcslashes($kioskUrl, '"\\$`'), "\\&|\n") . '" \\\\|', $_SESSION['home_dir'] . '/.xinitrc');
 // - Screen blank interval
 if (!isset($_SESSION['scn_blank'])) {
 	$_SESSION['scn_blank'] = '600'; // 10 mins
@@ -2830,12 +2831,12 @@ function updPlayHistory() {
 
 		// Search url
 		$searcheng = 'http://www.google.com/search?q=';
-		$searchurl = '<a href="' . $searcheng . $searchstr . '" class="playhistory-link target-blank-link" target="_blank"><i class="fa-solid fa-sharp fa-external-link-square"></i></a>';
+		$searchurl = '<a href="' . htmlEsc($searcheng . $searchstr) . '" class="playhistory-link target-blank-link" target="_blank"><i class="fa-solid fa-sharp fa-external-link-square"></i></a>';
 
 		// Update playback history log
 		if ($title != '' && $title != $_SESSION['phistsong']) {
 			$_SESSION['phistsong'] = $title; // Store title as-is
-			$historyItem = '<li class="playhistory-item"><div>' . date('Y-m-d H:i') . $searchurl . $title . '</div><span>' . $artist . ' - ' . $album . '</span></li>';
+			$historyItem = '<li class="playhistory-item"><div>' . date('Y-m-d H:i') . $searchurl . htmlEsc($title) . '</div><span>' . htmlEsc($artist) . ' - ' . htmlEsc($album) . '</span></li>';
 	        if (false === $fh = fopen(PLAY_HISTORY_LOG, 'a')) {
 	            workerLog('worker: addPlayHistoryItem(): File open failed on ' . PLAY_HISTORY_LOG);
 	        } else {
@@ -3013,11 +3014,12 @@ function runQueuedJob() {
 
 		// Library saved searches
 		case 'create_saved_search':
-			$fh = fopen(LIBSEARCH_BASE . $_SESSION['w_queueargs'] . '.json', 'w');
+			$file = LIBSEARCH_BASE . $_SESSION['w_queueargs'] . '.json';
+			$fh = fopen($file, 'w');
 			$data = json_encode(['filter_type' => $_SESSION['library_flatlist_filter'], 'filter_str' => $_SESSION['library_flatlist_filter_str']]);
 			fwrite($fh, $data);
 			fclose($fh);
-			sysCmd('chmod 0777 "' . $file . '"');
+			sysCmd('chmod 0777 ' . escapeshellarg($file));
 			break;
 
 		// mpd-config jobs
@@ -3846,7 +3848,7 @@ function runQueuedJob() {
 		case 'local_display_url':
 			$kioskUrl = $_SESSION['w_queueargs'];
 			$kioskUrl .= (strpos($kioskUrl, '?') === false ? '?' : '&') . 'kiosk=1';
-			sysCmd("sed -i 's|--app.*|--app=\"" . str_replace('&', '\&', $kioskUrl) . "\" \\\\|' " . $_SESSION['home_dir'] . '/.xinitrc');
+			sysCmdSed('s|--app.*|--app="' . addcslashes(addcslashes($kioskUrl, '"\\$`'), "\\&|\n") . '" \\\\|', $_SESSION['home_dir'] . '/.xinitrc');
 			stopLocalDisplay();
 			startLocalDisplay();
 			break;
@@ -4033,9 +4035,10 @@ function runQueuedJob() {
 		case 'set_ralogo_image':
 		case 'set_plcover_image':
 			$job = $_SESSION['w_queue'];
-			$queueArgs = explode(',', $_SESSION['w_queueargs'], 2);
-			$imgName = $queueArgs[0];
-			$imgData = base64_decode($queueArgs[1], true);
+			// Split at the last comma: the name may contain commas, the base64 data never does
+			$sep = strrpos($_SESSION['w_queueargs'], ',');
+			$imgName = substr($_SESSION['w_queueargs'], 0, $sep);
+			$imgData = base64_decode(substr($_SESSION['w_queueargs'], $sep + 1), true);
 
 			if ($job == 'set_ralogo_image') {
 				$imgDir = RADIO_LOGOS_ROOT;
@@ -4053,7 +4056,7 @@ function runQueuedJob() {
 				$fh = fopen($file, 'w');
 				fwrite($fh, $imgData);
 				fclose($fh);
-				sysCmd('chmod 0777 "' . $file . '"');
+				sysCmd('chmod 0777 ' . escapeshellarg($file));
 
 				// Thumbnail
 				$imgStr = file_get_contents($file);

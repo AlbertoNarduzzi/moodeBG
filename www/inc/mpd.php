@@ -431,10 +431,6 @@ function getCurrentSong($sock) {
 		while ($line) {
 			list ($element, $value) = explode(': ', $line, 2);
 
-            if ($element != 'file') {
-                $value = htmlspecialchars($value, ENT_NOQUOTES);
-            }
-
 			// NOTE: Save for future use
 			/*if ($element == 'Genre' || $element == 'Artist' || $element == 'Conductor' || $element == 'Performer') {
 				// These tags can have multiple occurrences so let's accumulate them as a delimited string
@@ -598,7 +594,7 @@ function formatMpdQueryResults($resp) {
 					$array[$idx]['playlist'] = $value;
 				}
 			} else {
-                $value = htmlspecialchars($value, ENT_NOQUOTES);
+                $value = htmlEsc($value);
                 $array[$idx][$element] = $value;
 				$array[$idx]['TimeMMSS'] = formatSongTime($array[$idx]['Time']);
 			}
@@ -718,6 +714,14 @@ function enhanceMetadata($current, $sock, $caller = '') {
 	//	(session_status() == 0 ? 'PHP_SESSION_DISABLED' : (session_status() == 1 ? 'PHP_SESSION_NONE' : 'PHP_SESSION_ACTIVE')));
 	// NOTE: $current is output from getMpdStatus() in engine-mpd.php
 	$song = getCurrentSong($sock);
+	if ($caller == 'worker_php') {
+		// currentsong.txt format
+		foreach ($song as $element => $value) {
+			if ($element != 'file' && is_string($value)) {
+				$song[$element] = htmlspecialchars($value, ENT_NOQUOTES);
+			}
+		}
+	}
 	$current['file'] = $song['file'];
 	$current['thumb_hash'] = '';
 
@@ -872,7 +876,7 @@ function enhanceMetadata($current, $sock, $caller = '') {
 		if (!(substr($song['file'], 0, 4) == 'http' && !isset($current['duration']))) { // Not a radio station
 			if (substr($song['file'], 0, 4) == 'http') { // UPnP file
 				// [0] bits, [1] rate, [2] channels [3] ext, [4] duration
-				$result = sysCmd('mediainfo --Inform="Audio;file:///var/www/util/mediainfo.tpl" ' . '"' . $song['file'] . '"');
+				$result = sysCmd('mediainfo --Inform="Audio;file:///var/www/util/mediainfo.tpl" ' . escapeshellarg($song['file']));
 				$format[0] = $result[1]; // rate
 				$format[1] = $result[0]; // bits
 				$format[2] = $result[2]; // channels
@@ -917,7 +921,7 @@ function enhanceMetadata($current, $sock, $caller = '') {
 
 function getUpnpCoverUrl() {
 	$mode = sqlQuery("SELECT value FROM cfg_upnp WHERE param='upnpav'", sqlConnect())[0]['value'] == 1 ? 'upnpav' : 'openhome';
-	$result = sysCmd('/var/www/util/upnp_albumart.py "' . $_SESSION['upnpname'] . '" '. $mode);
+	$result = sysCmd('/var/www/util/upnp_albumart.py ' . escapeshellarg($_SESSION['upnpname']) . ' ' . $mode);
 	// If multiple url's are returned, use the first
 	return explode(',', $result[0])[0];
 }

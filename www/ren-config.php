@@ -12,9 +12,16 @@ require_once __DIR__ . '/inc/sql.php';
 
 $dbh = sqlConnect();
 phpSession('open');
-updAlsaVolume($_SESSION['amixname']);
+
+// CSRF token
+$_csrf_token = htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES);
+if (!empty($_POST)) {
+	chkCsrfToken($_POST['csrf_token']);
+}
 
 chkVariables($_POST);
+
+updAlsaVolume($_SESSION['amixname']);
 
 // Bluetooth
 if (isset($_POST['update_bt_settings'])) {
@@ -29,17 +36,17 @@ if (isset($_POST['update_bt_settings'])) {
 		phpSession('write', 'btsvc', $_POST['btsvc']);
 	}
 	if (isset($update)) {
-		submitJob('btsvc', '"' . $currentBtName . '" ' . '"' . $_POST['btname'] . '"');
+		submitJob('btsvc', escapeshellarg($currentBtName) . ' ' . escapeshellarg($_POST['btname']));
 	}
 }
 if (isset($_POST['btrestart']) && $_POST['btrestart'] == 1 && $_SESSION['btsvc'] == '1') {
 	submitJob('btsvc', '', NOTIFY_TITLE_INFO, NAME_BLUETOOTH . NOTIFY_MSG_SVC_MANUAL_RESTART);
 }
 if (isset($_POST['update_bt_pairing_confirm']) && isset($_POST['bt_pairing_confirm'])
-		&& $_POST['bt_pairing_confirm'] != $_SESSION['bt_pairing_confirm']) {
-	$_SESSION['bt_pairing_confirm'] = $_POST['bt_pairing_confirm'];
-	$msg = 'Pairing confirmation ' . ($_POST['bt_pairing_confirm'] == '1' ? 'enabled' : 'disabled');
-	submitJob('bt_pairing_confirm', '', NOTIFY_TITLE_INFO, $msg);
+	&& $_POST['bt_pairing_confirm'] != $_SESSION['bt_pairing_confirm']) {
+		$_SESSION['bt_pairing_confirm'] = $_POST['bt_pairing_confirm'];
+		$msg = 'Pairing confirmation ' . ($_POST['bt_pairing_confirm'] == '1' ? 'enabled' : 'disabled');
+		submitJob('bt_pairing_confirm', '', NOTIFY_TITLE_INFO, $msg);
 }
 if (isset($_POST['update_alsavolume_max_bt'])) {
 	$_SESSION['alsavolume_max_bt'] = $_POST['alsavolume_max_bt'];
@@ -57,10 +64,11 @@ if (isset($_POST['update_rsmafterbt'])) {
 }
 
 // AirPlay
-if (isset($_POST['install_airplay'])) {
+// NOTE: Starting with shairport-sync 5.6.2-3 (AirPlay 1/2) the source and deb are part of Debian
+/*if (isset($_POST['install_airplay'])) {
 	submitJob('install_airplay');
 	header('location: ren-status.php');
-}
+}*/
 if (isset($_POST['update_airplay_settings'])) {
 	if (isset($_POST['airplayname']) && $_POST['airplayname'] != $_SESSION['airplayname']) {
 		$update = true;
@@ -189,7 +197,7 @@ if (isset($_POST['update_upnp_settings'])) {
 		phpSession('write', 'upnpsvc', $_POST['upnpsvc']);
 	}
 	if (isset($update)) {
-		submitJob('upnpsvc', '"' . $currentUpnpName . '" ' . '"' . $_POST['upnpname'] . '"');
+		submitJob('upnpsvc', escapeshellarg($currentUpnpName) . ' ' . escapeshellarg($_POST['upnpname']));
 	}
 }
 if (isset($_POST['upnprestart']) && $_POST['upnprestart'] == 1 && $_SESSION['upnpsvc'] == '1') {
@@ -303,8 +311,9 @@ $_select['rsmafterbt_on'] .= "<input type=\"radio\" name=\"rsmafterbt\" id=\"tog
 $_select['rsmafterbt_off']  .= "<input type=\"radio\" name=\"rsmafterbt\" id=\"toggle-rsmafterbt-2\" value=\"0\" " . (($_SESSION['rsmafterbt'] == '0') ? "checked=\"checked\"" : "") . $autoClick . ">\n";
 
 // AirPlay
+// NOTE: Starting with shairport-sync 5.6.2-3 (AirPlay 1/2) the source and deb are part of Debian
 $_feat_airplay = $_SESSION['feat_bitmask'] & FEAT_AIRPLAY ? '' : 'hide';
-if (isAirPlayInstalled() === true) {
+/*if (isAirPlayInstalled() === true) {
 	$_airplay_installed_version = sysCmd('dpkg-query --showformat=\'${Version}\n\' --show shairport-sync | grep moode')[0];
 	if (isAirPlayUpgradable() === true) {
 		$_install_airplay_hide = '';
@@ -321,7 +330,7 @@ if (isAirPlayInstalled() === true) {
 	$_airplay_available_version = 'Version ' . sqlQuery("SELECT version FROM cfg_plugin WHERE component='renderer' AND type='airplay'", $dbh)[0]['version'];
 	$_airplay_svcbtn_disable = 'disabled';
 	$_airplay_editlink_disable = 'onclick="return false;"';
-}
+}*/
 $_SESSION['airplaysvc'] == '1' ? $_airplay_btn_disable = '' : $_airplay_btn_disable = 'disabled';
 $_SESSION['airplaysvc'] == '1' ? $_airplay_link_disable = '' : $_airplay_link_disable = 'onclick="return false;"';
 $autoClick = " onchange=\"autoClick('#btn-set-airplaysvc');\" " . $_airplay_svcbtn_disable;
