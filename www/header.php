@@ -23,7 +23,7 @@
 	<title><?php echo $_SESSION['browsertitle']; ?></title>
 
 	<meta charset="utf-8">
-	<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover, user-scalable=no">
 
 	<!-- RESOURCES -->
 	<!-- Common CSS -->
@@ -52,11 +52,12 @@
 
 	<!-- Common JS -->
 	<!-- build:js js/lib.min.js defer -->
-	<script src="js/jquery-1.8.2.js" /></script>
+	<script src="js/jquery-4.0.0.js"></script>
 	<script src="js/bootstrap.js" defer></script>
 	<script src="js/bootstrap-select.js" defer></script>
 	<script src="js/jquery.pnotify.js" defer></script>
 	<script src="js/notify.js" defer></script>
+	<script src="js/html-entities.js" defer></script>
 	<script src="js/playerlib.js" defer></script>
 	<script src="js/links.js" defer></script>
 	<script src="js/osk.js" defer></script>
@@ -125,7 +126,8 @@
 </head>
 
 
-<body onorientationchange="javascript:location.reload(true); void 0;">
+<!--DELETE:body onorientationchange="javascript:location.reload(true); void 0;"-->
+<body>
 	<!-- SPLASH SCREEN -->
 	<div id="splash">
 		<div>moOde</div>

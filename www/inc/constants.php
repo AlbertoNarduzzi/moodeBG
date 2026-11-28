@@ -58,7 +58,7 @@ const QBZMETA_CACHE_FILE = '/var/local/www/qbzmeta.json';
 const SPOTMETA_CACHE_FILE = '/var/local/www/spotmeta.json';
 const SOLMETA_CACHE_FILE = '/var/local/www/solmeta.json';
 const BTMETA_CACHE_FILE = '/var/local/www/btmeta.json';
-// Renderer volume state, written by renderer_ctl.py watch
+// Source volume state, written by source_ctl.py watch
 const RENDVOL_CACHE_FILE = '/var/local/www/rendvol.json';
 // Spotify Soloist
 const SOLOIST_BIN = '/usr/local/bin/soloist';
@@ -144,9 +144,15 @@ const PEPPY_SPECTRUM_OPT_DIR = '/opt/peppyspectrum';
 // here and PeppyMeter (volume.gain.db.source) scales its needles by 10^(dB/20). /tmp,
 // alongside the existing /tmp/peppymeter FIFO.
 const PEPPY_GAIN_DB_FILE = '/tmp/peppy_gain_db';
-// Seconds before retrying the ALSA monitor after the card goes away (DAC unplugged)
+// Seconds before reopening a monitor that went away (DAC unplugged, MPD restarted)
 const PEPPY_GAIN_MON_RETRY = 5;
 const PEPPY_GAIN_MON_LOG = '/tmp/moode_peppy_gain.log';
+// Volume readout source (volume.text.source): peppy-gain.php writes the volume reported by
+// the REST API get_volume, or -- when muted
+const PEPPY_VOLUME_FILE = '/tmp/peppy_volume';
+// Text readout source (text.source): peppy-gain.php writes the peppy_text template filled
+// with the metadata of the active source
+const PEPPY_TEXT_FILE = '/tmp/peppy_text';
 // Peppy touch monitor
 const TOUCHMON_LOG = '/tmp/moode_touchmon.log';
 const TOUCHMON_TIMEOUT_DEFAULT = 15;
@@ -157,7 +163,7 @@ const NOTIFY_TITLE_ALERT = '<i class="fa fa-solid fa-sharp fa-circle-xmark" styl
 const NOTIFY_TITLE_ERROR = '<i class="fa fa-solid fa-sharp fa-do-not-enter" style="color:#e74c3c;"></i> Error';
 const NOTIFY_TITLE_WELCOME = '<i class="fa fa-solid fa-sharp fa-circle-check" style="color:#27ae60;"></i> Welcome!';
 const NOTIFY_DURATION_SHORT = 2; // Seconds
-const NOTIFY_DURATION_DEFAULT = 5;
+const NOTIFY_DURATION_DEFAULT = 4;
 const NOTIFY_DURATION_MEDIUM = 10;
 const NOTIFY_DURATION_LONG = 30;
 const NOTIFY_DURATION_INFINITE = 8640000; // 100 days
@@ -245,12 +251,12 @@ const FEAT_MINIDLNA     = 4;		// y DLNA server
 const FEAT_RECORDER     = 8; 		//   Stream recorder
 const FEAT_SQUEEZELITE  = 16;		// y Squeezelite renderer
 const FEAT_UPMPDCLI     = 32;		// y UPnP client for MPD
-const FEAT_QOBUZ        = 64;   	// n Qobuz Connect renderer
+const FEAT_QOBUZ        = 64;   	// y Qobuz Connect renderer
 const FEAT_ROONBRIDGE   = 128;		// y RoonBridge renderer
 const FEAT_LOCALDISPLAY = 256;		// y Local display
 const FEAT_INPSOURCE    = 512;		// y Input source select
 const FEAT_UPNPSYNC     = 1024;		//   UPnP volume sync
-const FEAT_SPOTIFY      = 2048;		// y Spotify Connect renderer
+const FEAT_SPOTIFY      = 2048;		// n Spotify Connect renderer
 const FEAT_GPIO         = 4096;		// y GPIO button handler
 const FEAT_PLEXAMP      = 8192;		// y Plexamp renderer
 const FEAT_BLUETOOTH    = 16384;	// y Bluetooth renderer
@@ -259,7 +265,7 @@ const FEAT_MULTIROOM    = 65536;	// y Multiroom audio
 const FEAT_PEPPYDISPLAY = 131072;	// y Peppy display
 const FEAT_SOLOIST      = 262144;	// y Spotify Soloist renderer
 //						 -------
-//						  490423
+//						  488439
 
 // Selective resampling bitmask
 const SOX_UPSAMPLE_ALL			= 3; // Upsample if source < target rate

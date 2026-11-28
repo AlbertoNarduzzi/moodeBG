@@ -20,6 +20,9 @@ require_once __DIR__ . '/constants.php';
 // Daemon loop sleep intervals
 require_once __DIR__ .  '/sleep-interval.php';
 
+// Cross-site POST check
+chkPostOrigin();
+
 //----------------------------------------------------------------------------//
 // LOGGING
 //----------------------------------------------------------------------------//
@@ -206,6 +209,35 @@ function chkValueEx($key = 'nokey', $value) {
 	}
 }
 
+// Check for directory traversal (a .. path component) in values that carry
+// file paths or URLs and are therefore excluded from chkVariables()
+function chkPath($key, $value) {
+	if (is_array($value)) {
+		foreach ($value as $key2 => $value2) {
+			chkPath($key2, $value2);
+		}
+	} else if (in_array('..', explode('/', (string)$value))) {
+		workerLog('SECCHK: Directory traversal detected, request denied');
+		workerLog('SECCHK: ' . $key . '|' . $value);
+		// Redirect to '400 Bad request' page and then exit
+		http_response_code(400);
+		header('Location: /response400.html');
+		exit(1);
+	}
+}
+
+// Check a playlist or station name used as a file name: no path separator or control character
+function chkName($key, $value) {
+	if (preg_match('/[\/\x00-\x1f\x7f]/', (string)$value)) {
+		workerLog('SECCHK: Invalid name, request denied');
+		workerLog('SECCHK: ' . $key . '|' . $value);
+		// Redirect to '400 Bad request' page and then exit
+		http_response_code(400);
+		header('Location: /response400.html');
+		exit(1);
+	}
+}
+
 // Check for SQL injection in the WHERE clause
 function chkSQL($sql) {
 	// DEBUG:
@@ -266,6 +298,12 @@ function chkXSS($file, $element, $value) {
 	}
 }
 
+// Escape a metadata value for the WebUI (HTML content and quoted attributes)
+// Same output as encodeHTMLEntities() in js/html-entities.js
+function htmlEsc($value) {
+	return htmlspecialchars((string)$value, ENT_QUOTES | ENT_SUBSTITUTE);
+}
+
 // Check CSRF Token (Cross-Site Request Forgery)
 function chkCsrfToken($token) {
 	$valid = true;
@@ -290,6 +328,31 @@ function chkCsrfToken($token) {
 	}
 	// Optional: Regenerate token after successful submission for single-use protection
 	//unset($_SESSION['csrf_token']);
+}
+
+// Check the Origin header of a POST (Cross-Site Request Forgery)
+// Browsers send it on every POST, other clients (curl, scripts, other players) don't
+function chkPostOrigin() {
+	if (PHP_SAPI == 'cli' || $_SERVER['REQUEST_METHOD'] != 'POST' || !isset($_SERVER['HTTP_ORIGIN'])) {
+		return;
+	}
+
+	$originHost = strtolower((string)parse_url($_SERVER['HTTP_ORIGIN'], PHP_URL_HOST));
+	$hosts = array($_SERVER['HTTP_HOST'] ?? '');
+	if (isset($_SERVER['HTTP_X_FORWARDED_HOST'])) {
+		$hosts[] = trim(explode(',', $_SERVER['HTTP_X_FORWARDED_HOST'])[0]);
+	}
+	foreach ($hosts as $host) {
+		if ($originHost != '' && $originHost == strtolower((string)parse_url('http://' . $host, PHP_URL_HOST))) {
+			return;
+		}
+	}
+
+	workerLog('SECCHK: Post origin does not match the host, request denied');
+	// Redirect to '400 Bad request' page and then exit
+	http_response_code(400);
+	header('Location: /response400.html');
+	exit(1);
 }
 
 // Secret form fields (passwords, API keys): the saved value is never sent to the page
@@ -324,6 +387,10 @@ function sysCmdStr($cmd) {
 // can't end the quoting and have the rest of the string run as commands.
 function sysCmdSed($expr, $file) {
 	return sysCmd('sed -i ' . escapeshellarg($expr) . ' ' . escapeshellarg($file));
+}
+// Escape a value for a sed text or /regex/ so it is matched or written literally
+function sedEscape($value) {
+	return addcslashes($value, "\\/.*[]^$\n");
 }
 // Same match as 'pgrep <name>' (process name contains $name) without starting a process
 function isProcRunning($name) {
@@ -497,10 +564,10 @@ function uiNotify($notify) {
 	$script .= "function ui_notify() {\n";
 	$script .= "$.pnotify.defaults.history = false;\n";
 	$script .= "$.pnotify({";
-	$script .= "title: '" . $notify['title'] . "',";
-	$script .= "text: '" . $notify['msg'] . "',";
+	$script .= 'title: ' . json_encode((string)$notify['title'], JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE) . ',';
+	$script .= 'text: ' . json_encode((string)$notify['msg'], JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE) . ',';
 	$script .= "icon: '',";
-	$script .= "delay: " . (isset($notify['duration']) ? strval($notify['duration'] * 1000) : NOTIFY_DURATION_DEFAULT) . ",";
+	$script .= "delay: " . (isset($notify['duration']) ? strval($notify['duration'] * 1000) : strval(NOTIFY_DURATION_DEFAULT * 1000)) . ",";
 	$script .= "opacity: 1.0});\n";
 	$script .= "}\n";
 	$script .= "</script>\n";

@@ -15,6 +15,12 @@ require_once __DIR__ . '/inc/sql.php';
 $dbh = sqlConnect();
 phpSession('open');
 
+// CSRF token
+$_csrf_token = htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES);
+if (!empty($_POST)) {
+	chkCsrfToken($_POST['csrf_token']);
+}
+
 chkVariables($_GET);
 chkVariables($_POST, array('password'));
 
@@ -122,7 +128,7 @@ if (isset($_POST['clear'])) {
 // Save NAS source
 if (isset($_POST['save_nas_source']) && $_POST['save_nas_source'] == 1) {
 	// Validate
-	$id = sqlQuery("SELECT id from cfg_source WHERE name='" . $_POST['mount']['name'] . "'", $dbh);
+	$id = sqlQuery("SELECT id from cfg_source WHERE name='" . SQLite3::escapeString($_POST['mount']['name']) . "'", $dbh);
 	$address = explode('/', $_POST['mount']['address'], 2);
 	$_POST['mount']['address'] = $address[0];
 	$_POST['mount']['remotedir'] = $address[1];
@@ -189,12 +195,17 @@ if (isset($_POST['scan']) && $_POST['scan'] == 1) {
 
 		foreach ($nmbLookupResult as $line) {
 			$nmbLookupPart = explode(', ', $line); // [0] = host.domain, [1] = IP address
-			$smbClientResult = sysCmd("smbclient -N -g -L " . trim($nmbLookupPart[1]) . " | grep Disk | cut -f 2 -d '|'");
+			$ipAddr = trim($nmbLookupPart[1]);
+			if (filter_var($ipAddr, FILTER_VALIDATE_IP) === false) {
+				continue;
+			}
+			$smbClientResult = sysCmd('smbclient -N -g -L ' . escapeshellarg($ipAddr) . " | grep Disk | cut -f 2 -d '|'");
 			sort($smbClientResult, SORT_NATURAL | SORT_FLAG_CASE);
 			$host = strtoupper(explode('.', $nmbLookupPart[0])[0] );
 
 			foreach ($smbClientResult as $share) {
-				$_address .= sprintf('<option value="%s" %s>%s</option>\n', $host . '/' . $share, '', $host . '/' . $share);
+				$shareAddr = htmlspecialchars($host . '/' . $share, ENT_QUOTES | ENT_SUBSTITUTE);
+				$_address .= sprintf('<option value="%s" %s>%s</option>\n', $shareAddr, '', $shareAddr);
 			}
 		}
 	}
@@ -208,9 +219,13 @@ if (isset($_POST['scan']) && $_POST['scan'] == 1) {
 		$hosts = sysCmd('cat /tmp/nmap.scan | grep "' . $port . '/open" | cut -f 1 | cut -d " " -f 2');
 
 		foreach ($hosts as $ipAddr) {
-			$shares = sysCmd('showmount --exports --no-headers ' . $ipAddr . ' | cut -d" " -f1');
+			if (filter_var($ipAddr, FILTER_VALIDATE_IP) === false) {
+				continue;
+			}
+			$shares = sysCmd('showmount --exports --no-headers ' . escapeshellarg($ipAddr) . ' | cut -d" " -f1');
 			foreach ($shares as $share) {
-				$_address .= sprintf('<option value="%s" %s>%s</option>\n', $ipAddr . $share, '', $ipAddr . $share);
+				$shareAddr = htmlspecialchars($ipAddr . $share, ENT_QUOTES | ENT_SUBSTITUTE);
+				$_address .= sprintf('<option value="%s" %s>%s</option>\n', $shareAddr, '', $shareAddr);
 			}
 		}
 	}
@@ -235,7 +250,7 @@ if (isset($_POST['remove_nvme_source']) && $_POST['remove_nvme_source'] == 1) {
 // Save NVMe source
 if (isset($_POST['save_nvme_source']) && $_POST['save_nvme_source'] == 1) {
 	// Validate
-	$id = sqlQuery("SELECT id from cfg_source WHERE name='" . $_POST['mount']['name'] . "'", $dbh);
+	$id = sqlQuery("SELECT id from cfg_source WHERE name='" . SQLite3::escapeString($_POST['mount']['name']) . "'", $dbh);
 	$driveStatus = explode(',', $_POST['mount']['drive'])[1]; // device,label or device,status
 	if ($driveStatus == 'none') {
 		$_SESSION['notify']['title'] = NOTIFY_TITLE_ALERT;
@@ -255,6 +270,9 @@ if (isset($_POST['save_nvme_source']) && $_POST['save_nvme_source'] == 1) {
 	} else if (empty(trim($_POST['mount']['name']))) {
 		$_SESSION['notify']['title'] = NOTIFY_TITLE_ALERT;
 		$_SESSION['notify']['msg'] = 'Name cannot be blank.';
+	} else if (!preg_match('/^[A-Za-z0-9-]{1,25}$/D', $_POST['mount']['name'])) {
+		$_SESSION['notify']['title'] = NOTIFY_TITLE_ALERT;
+		$_SESSION['notify']['msg'] = 'Name format is 1-25 characters, alphanumeric, hyphen allowed.';
 	} else {
 		$initiateLibraryUpd = true;
 		// $array['mount']['key'] must be in column order for subsequent table insert
@@ -282,10 +300,13 @@ if (isset($_POST['save_nvme_source']) && $_POST['save_nvme_source'] == 1) {
 //----------------------------------------------------------------------------//
 
 if (isset($_POST['nvme_format_drive'])) {
-	if (empty(trim($_POST['nvme_drive_label']))) {
+	if (!array_key_exists(explode(',', $_POST['nvme_drive'])[0], nvmeListDrives())) {
+		$_SESSION['notify']['title'] = NOTIFY_TITLE_ALERT;
+		$_SESSION['notify']['msg'] = 'No drive was selected.';
+	} else if (empty(trim($_POST['nvme_drive_label']))) {
 		$_SESSION['notify']['title'] = NOTIFY_TITLE_ALERT;
 		$_SESSION['notify']['msg'] = 'Volume label cannot be blank.';
-	} else if (!empty(sysCmd('mount | grep -ow "' . explode(',', $_POST['nvme_drive'])[0] . '"'))) {
+	} else if (!empty(sysCmd('mount | grep -ow ' . escapeshellarg(explode(',', $_POST['nvme_drive'])[0])))) {
 		$_SESSION['notify']['title'] = NOTIFY_TITLE_ALERT;
 		$_SESSION['notify']['msg'] = 'Drive must be un-mounted first.';
 	} else {
@@ -312,7 +333,7 @@ if (isset($_POST['remove_sata_source']) && $_POST['remove_sata_source'] == 1) {
 // Save SATA source
 if (isset($_POST['save_sata_source']) && $_POST['save_sata_source'] == 1) {
 	// Validate
-	$id = sqlQuery("SELECT id from cfg_source WHERE name='" . $_POST['mount']['name'] . "'", $dbh);
+	$id = sqlQuery("SELECT id from cfg_source WHERE name='" . SQLite3::escapeString($_POST['mount']['name']) . "'", $dbh);
 	$driveStatus = explode(',', $_POST['mount']['drive'])[1]; // device,label or device,status
 	if ($driveStatus == 'none') {
 		$_SESSION['notify']['title'] = NOTIFY_TITLE_ALERT;
@@ -329,6 +350,9 @@ if (isset($_POST['save_sata_source']) && $_POST['save_sata_source'] == 1) {
 	} else if (empty(trim($_POST['mount']['name']))) {
 		$_SESSION['notify']['title'] = NOTIFY_TITLE_ALERT;
 		$_SESSION['notify']['msg'] = 'Name cannot be blank.';
+	} else if (!preg_match('/^[A-Za-z0-9-]{1,25}$/D', $_POST['mount']['name'])) {
+		$_SESSION['notify']['title'] = NOTIFY_TITLE_ALERT;
+		$_SESSION['notify']['msg'] = 'Name format is 1-25 characters, alphanumeric, hyphen allowed.';
 	} else {
 		$initiateLibraryUpd = true;
 		// $array['mount']['key'] must be in column order for subsequent table insert
@@ -440,7 +464,7 @@ if (!isset($_GET['cmd'])) {
 	foreach ($mounts as $mountName) {
 		$icon = usbMountExists($mountName) ? LIB_MOUNT_OK : LIB_MOUNT_FAILED;
 		$driveStats = $icon == LIB_MOUNT_OK ? formatDriveStats('/media/' . $mountName) : '';
-		$device = sysCmd('mount | grep "/media/' . $mountName . '"' . " | awk '{print $1}'")[0];
+		$device = sysCmd('mount | grep ' . escapeshellarg('/media/' . $mountName) . " | awk '{print $1}'")[0];
 		$_usb_mounts .= '<span class="btn-large config-btn config-btn-music-source" style="color:var(--accentxts);"> ' . $icon . ' ' .
 			$mountName . ' (' . $device . ' | ' . getDriveFormat($device) . ')' . $driveStats . '</span>';
 	}
@@ -482,7 +506,7 @@ if (isset($_GET['cmd']) && ($_GET['cmd'] == 'edit_nas_source' || $_GET['cmd'] ==
 	if (isset($_GET['id']) && !empty($_GET['id'])) {
 		// Edit
 		$_action = 'edit_nas_source';
-		$_id = $_GET['id'];
+		$_id = intval($_GET['id']);
 		$mounts = sqlQuery("SELECT * FROM cfg_source WHERE type in ('" . LIB_MOUNT_TYPE_NFS . "', '" . LIB_MOUNT_TYPE_SMB . "')", $dbh);
 
 		foreach ($mounts as $mp) {
@@ -571,7 +595,7 @@ if (isset($_GET['cmd']) && ($_GET['cmd'] == 'edit_nvme_source' || $_GET['cmd'] =
 	if (isset($_GET['id']) && !empty($_GET['id'])) {
 		// Edit
 		$_action = 'edit_nvme_source';
-		$_id = $_GET['id'];
+		$_id = intval($_GET['id']);
 		$mounts = sqlQuery("SELECT * FROM cfg_source WHERE type = '" . LIB_MOUNT_TYPE_NVME . "'", $dbh);
 
 		foreach ($mounts as $mp) {
@@ -642,7 +666,7 @@ if (isset($_GET['cmd']) && ($_GET['cmd'] == 'edit_sata_source' || $_GET['cmd'] =
 	if (isset($_GET['id']) && !empty($_GET['id'])) {
 		// Edit
 		$_action = 'edit_sata_source';
-		$_id = $_GET['id'];
+		$_id = intval($_GET['id']);
 		$mounts = sqlQuery("SELECT * FROM cfg_source WHERE type = '" . LIB_MOUNT_TYPE_SATA . "'", $dbh);
 
 		foreach ($mounts as $mp) {

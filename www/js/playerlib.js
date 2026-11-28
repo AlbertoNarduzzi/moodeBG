@@ -11,12 +11,12 @@ const FEAT_MINIDLNA     = 4;        // y DLNA server
 const FEAT_RECORDER     = 8;        //   Stream recorder
 const FEAT_SQUEEZELITE  = 16;       // y Squeezelite renderer
 const FEAT_UPMPDCLI     = 32;       // y UPnP client for MPD
-const FEAT_QOBUZ        = 64;       // n Qobuz Connect renderer
+const FEAT_QOBUZ        = 64;       // y Qobuz Connect renderer
 const FEAT_ROONBRIDGE   = 128;      // y RoonBridge renderer
 const FEAT_LOCALDISPLAY = 256;      // y Local display
 const FEAT_INPSOURCE    = 512;      // y Input source select
 const FEAT_UPNPSYNC     = 1024;     //   UPnP volume sync
-const FEAT_SPOTIFY      = 2048;     // y Spotify Connect renderer
+const FEAT_SPOTIFY      = 2048;     // n Spotify Connect renderer
 const FEAT_GPIO         = 4096;     // y GPIO button handler
 const FEAT_PLEXAMP      = 8192;     // y Plexamp renderer
 const FEAT_BLUETOOTH    = 16384;    // y Bluetooth renderer
@@ -25,7 +25,7 @@ const FEAT_MULTIROOM    = 65536;	// y Multiroom audio
 const FEAT_PEPPYDISPLAY = 131072;	// y Peppy display
 const FEAT_SOLOIST      = 262144;	// y Spotify Soloist renderer
 //						 -------
-//						  490423
+//						  488439
 
 const VOL_KNOB_DEBOUNCE = 150; // ms, coalesce a knob drag's intermediate values
 
@@ -174,6 +174,11 @@ var GLOBAL = {
     libRendered: false,
     libLoading: false,
     cvQueueTimer: '',
+    rendererVolume: 0,
+    rendererVolumeDrag: false,
+    rendererVolumeNarrow: '',
+    rendererVolumeSetTime: 0,
+    rendererCanMute: false,
     pqActionClicked: false,
     mpdMaxVolume: 0,
     lastTimeCount: 0,
@@ -408,7 +413,7 @@ function engineMpd() {
                         // 'Failed to open "ALSA Default" (alsa); Failed to open ALSA device "_audioout": Unknown error 524'
                         var msg = 'Output is set to HDMI but no audio device was detected on the HDMI port.';
                     } else {
-                        var msg = MPD.json['error'];
+                        var msg = encodeHTMLEntities(MPD.json['error']);
                     }
                     notify(NOTIFY_TITLE_ALERT, 'mpd_error', msg);
 				}
@@ -641,6 +646,13 @@ function engineCmd() {
                         refreshInpsrcMeta();
                     }, ONE_SEC_TIMEOUT);
                     break;
+                case 'update_rendvol':
+                    getRendererVolume();
+					// Fetch again for robustness
+                    setTimeout(function() {
+                        getRendererVolume();
+                    }, ONE_SEC_TIMEOUT);
+                    break;
                 case 'slactive1':
                 case 'slactive0':
     				inpSrcIndicator(cmd[0],
@@ -855,6 +867,71 @@ function inpSrcIndicator(cmd, msgText) {
 		$('#inpsrc-msg').html('');
 		$('#inpsrc-indicator').css('display', '');
 	}
+
+	rendererVolumeCtl(cmd);
+}
+
+// Volume slider for renderers whose volume syncs back to the client app
+// NOTE: The renderer is the master volume, the renderer watch sends update_rendvol when it changes
+// NOTE: Attached to #inpsrc-indicator so overlay redraws don't replace it during a drag
+function rendererVolumeCtl(cmd) {
+	if (SESSION.json['renderer_controls'] == 'Yes' &&
+		['btactive1', 'aplactive1', 'qbzactive1', 'slactive1', 'solactive1'].indexOf(cmd) != -1) {
+		if ($('#renderer-volume-ctl').length == 0) {
+			$('#inpsrc-indicator').append('<div id="renderer-volume-ctl" style="display:none">' +
+				'<span id="renderer-volume-level"></span>' +
+				'<input aria-label="Volume" id="renderer-volume" type="range" min="0" max="100" step="1" value="0">' +
+				'<i id="renderer-volume-icon" class="fa-regular fa-sharp fa-volume-off"></i>' +
+				'</div>');
+			if (GLOBAL.rendererVolumeNarrow == '') {
+				GLOBAL.rendererVolumeNarrow = window.matchMedia('(max-width:925px)');
+				GLOBAL.rendererVolumeNarrow.addListener(placeRendererVolume);
+			}
+			getRendererVolume();
+		}
+		placeRendererVolume();
+	} else {
+		$('#renderer-volume-ctl').remove();
+	}
+}
+
+// Vertical on the overlay edge, horizontal at the top of the metadata on narrow screens
+// NOTE: Renderers without metadata (Squeezelite) keep the vertical slider
+function placeRendererVolume() {
+	if (GLOBAL.rendererVolumeNarrow.matches && $('#inpsrc-metadata').css('display') != 'none') {
+		$('#renderer-volume-ctl').prependTo('#inpsrc-metadata');
+	} else {
+		$('#renderer-volume-ctl').appendTo('#inpsrc-indicator');
+	}
+}
+
+function setRendererVolumeSlider(level, muted) {
+	// NOTE: jQuery 1.8 .css() can't set custom properties
+	$('#renderer-volume').val(level).each(function() {
+		this.style.setProperty('--fill', level + '%');
+	});
+	$('#renderer-volume-level').text(muted ? 'mute' : level);
+	$('#renderer-volume-icon').toggleClass('fa-volume-off', !muted).toggleClass('fa-volume-xmark', muted);
+}
+
+function getRendererVolume() {
+	if ($('#renderer-volume-ctl').length == 0) {
+		return;
+	}
+	$.getJSON('command/index.php?cmd=get_volume', function(data) {
+		if (data['scope'] != 'source' || data['can_volume'] !== true) {
+			$('#renderer-volume-ctl').hide();
+			return;
+		}
+		$('#renderer-volume-ctl').css('display', 'flex');
+		GLOBAL.rendererCanMute = data['can_mute'] === true;
+		$('#renderer-volume-icon').toggleClass('renderer-can-mute', GLOBAL.rendererCanMute);
+		// NOTE: AirPlay senders confirm a new level about 1 s later, don't show the old one meanwhile
+		if (!GLOBAL.rendererVolumeDrag && Date.now() - GLOBAL.rendererVolumeSetTime > 2500) {
+			GLOBAL.rendererVolume = data['volume'];
+			setRendererVolumeSlider(GLOBAL.rendererVolume, data['muted'] == 'yes');
+		}
+	});
 }
 
 function refreshInpsrcMeta() {
@@ -913,13 +990,13 @@ function updateInpsrcMeta(cmd, data) {
 	}
 
 	// Standard metadata
-	var title = metadata['title'];
-	var artist = metadata['artist'];
-	var album = metadata['album'];
-	var coverURL = metadata['cover_url'];
+	var title = encodeHTMLEntities(metadata['title']);
+	var artist = encodeHTMLEntities(metadata['artist']);
+	var album = encodeHTMLEntities(metadata['album']);
+	var coverURL = encodeHTMLEntities(metadata['cover_url']);
 	// Source and output format
-	var sformat = metadata['sformat'];
-	var oformat = metadata['oformat'];
+	var sformat = encodeHTMLEntities(metadata['sformat']);
+	var oformat = encodeHTMLEntities(metadata['oformat']);
 	// Playstate/now-playing icon
 	var playstate = typeof(metadata['playstate']) == 'undefined' ? '' : metadata['playstate'];
 	if (playstate == 'Pause') {
@@ -973,11 +1050,16 @@ function updateInpsrcMeta(cmd, data) {
     $('#inpsrc-backdrop').css('transform', 'scale(' + SESSION.json['cover_scale'] + ')');
     $('#inpsrc-style').css('display', 'block');
 
+    // Keep the volume slider out of the html() rewrite
+    $('#renderer-volume-ctl').appendTo('#inpsrc-indicator');
     $('#inpsrc-metadata').html(metadataHTML);
 
     inpSrcMetaRefreshBtn();
 
     $('#inpsrc-metadata').show();
+    if (GLOBAL.rendererVolumeNarrow != '') {
+        placeRendererVolume();
+    }
     $('#inpsrc-msg').css({
         'width':'unset',
         'top':'unset',
@@ -1407,13 +1489,13 @@ function renderUI() {
             $('#currentartist').html('<span class="playback-hires-badge"></span>' + MPD.json['album']);
             // Playbar
             $('#playbar-currentalbum').html('<span id="playbar-hires-badge"></span>' + (MPD.json['file'].indexOf('somafm') != -1 ?
-                RADIO.json[MPD.json['file']]['name'] : MPD.json['album']));
+                encodeHTMLEntities(RADIO.json[MPD.json['file']]['name']) : MPD.json['album']));
             $('#playbar-currentsong').html(MPD.json['title']);
             // CoverView
-            $('#ss-currentsong').text(MPD.json['title']);
+            $('#ss-currentsong').html(MPD.json['title']);
             $('#ss-currentartist').text('');
             $('#ss-currentalbum').html('<span id="ss-hires-badge"></span>' + (MPD.json['file'].indexOf('somafm') != -1 ?
-                RADIO.json[MPD.json['file']]['name'] : MPD.json['album']));
+                encodeHTMLEntities(RADIO.json[MPD.json['file']]['name']) : MPD.json['album']));
         } else {
             // For albums
             // - #currentalbum = MPD.json['album']
@@ -1720,8 +1802,8 @@ function genSearchUrl (artist, title, album) {
     }
     // Station does not transmit title
     else if (title == DEFAULT_STATION_NAME) {
-        if (RADIO.json[MPD.json['file']]['home_page'] != '') {
-            var returnStr =  '<a id="coverart-link" class="target-blank-link" href=' + '"' + RADIO.json[MPD.json['file']]['home_page'] + '"' + ' target="_blank">'+ title + '</a>';
+        if (/^https?:\/\//i.test(RADIO.json[MPD.json['file']]['home_page'])) {
+            var returnStr =  '<a id="coverart-link" class="target-blank-link" href=' + '"' + encodeHTMLEntities(RADIO.json[MPD.json['file']]['home_page']) + '"' + ' target="_blank">'+ title + '</a>';
         }
         else {
             returnStr = title;
@@ -1729,15 +1811,18 @@ function genSearchUrl (artist, title, album) {
     }
     // Title has info
     else {
+        var rawTitle = decodeHTMLEntities(title);
         // Radio station
         if (typeof(artist) === 'undefined' || artist === DEFAULT_STATION_NAME) {
-    		var searchStr = title.replace(/-/g, ' ');
+    		var searchStr = rawTitle.replace(/-/g, ' ');
     		searchStr = searchStr.replace(/&/g, ' ');
     		searchStr = searchStr.replace(/\s+/g, '+');
     	}
         // Song file
     	else {
-    		var searchStr = encodeHTMLEntities(artist + '+' + album);
+            var rawArtist = decodeHTMLEntities(artist);
+            var rawAlbum = decodeHTMLEntities(album);
+    		var searchStr = rawArtist + '+' + rawAlbum;
     	}
 
         // Search engine
@@ -1764,10 +1849,10 @@ function genSearchUrl (artist, title, album) {
     			var searchEngine = 'http://www.musicbrainz.org/taglookup?';
                 // Override default search str
                 if (typeof(artist) === 'undefined' || artist === DEFAULT_STATION_NAME) {
-                    searchStr = 'tag-lookup.artist=' + title.split(' - ')[0].replace(/&/g, ' '); // Artist
+                    searchStr = 'tag-lookup.artist=' + rawTitle.split(' - ')[0].replace(/&/g, ' '); // Artist
                 }
                 else {
-                    searchStr = 'tag-lookup.artist=' + artist + '&tag-lookup.release=' + album;
+                    searchStr = 'tag-lookup.artist=' + rawArtist + '&tag-lookup.release=' + rawAlbum;
                 }
     			break;
             case 'Spotify':
@@ -1780,10 +1865,10 @@ function genSearchUrl (artist, title, album) {
                 var searchEngine = 'http://www.wikipedia.org/wiki/';
                 // Override default search str
                 if (typeof(artist) === 'undefined' || artist === DEFAULT_STATION_NAME) {
-                    searchStr = title.split(' - ')[0].replace(/&/g, ' '); // Artist
+                    searchStr = rawTitle.split(' - ')[0].replace(/&/g, ' '); // Artist
                 }
                 else {
-                    searchStr = artist;
+                    searchStr = rawArtist;
                 }
     			break;
             case 'Yahoo':
@@ -1791,7 +1876,7 @@ function genSearchUrl (artist, title, album) {
     			break;
     	}
 
-        var returnStr =  '<a id="coverart-link" class="target-blank-link" href=' + '"' + searchEngine + searchStr + '"' + ' target="_blank">'+ title + '</a>';
+        var returnStr =  '<a id="coverart-link" class="target-blank-link" href=' + '"' + encodeHTMLEntities(searchEngine + searchStr) + '"' + ' target="_blank">'+ title + '</a>';
     }
 
     return returnStr;
@@ -1936,7 +2021,7 @@ function renderPlayqueue(state) {
 							//SAVE: $('#playbar-currentalbum, #ss-currentalbum').html(name + '<span id="playbar-hires-badge"></span>');
 						}
 					} else {
-						output += RADIO.json[data[i].file]['name'];
+						output += encodeHTMLEntities(RADIO.json[data[i].file]['name']);
 						if (i == parseInt(MPD.json['song'])) { // active
 							//SAVE: $('#playbar-currentalbum, #ss-currentalbum').html(RADIO.json[data[i].file]['name'] + '<span id="playbar-hires-badge"></span>');
 						}
@@ -2212,9 +2297,9 @@ function renderFolderView(data, path, searchstr) {
                 }
 
                 // Finish up
-    			output += fileName;
+    			output += encodeHTMLEntities(fileName);
     			output += ' <span>';
-    			output += itemType;
+    			output += encodeHTMLEntities(itemType);
     			output += '</span></div></li>';
     		}
         }
@@ -2419,7 +2504,7 @@ function renderRadioView(lazyLoad = true) {
             // Encoded-at div's
             if (encodedAtOption != 9) {
                 var bitrate = parseInt(data[i].bitrate);
-                var bitrateAndFormat = data[i].format + ' ' + data[i].bitrate + 'K ';
+                var bitrateAndFormat = encodeHTMLEntities(data[i].format + ' ' + data[i].bitrate + 'K ');
                 var radioViewNvDiv = encodedAtOption <= 1 ? '<div class="lib-encoded-at-notvisible">' + bitrateAndFormat + '</div>' : '';
                 var radioViewHdDiv = (encodedAtOption == 1 && bitrate > RADIO_BITRATE_THRESHOLD) ? '<div class="lib-encoded-at-hires-badge">' + RADIO_HIRES_BADGE_TEXT + '</div>' : '';
                 var radioViewTxDiv = encodedAtOption == 2 ? '<div class="lib-encoded-at-text">' + bitrateAndFormat + '</div>' : '';
@@ -2430,12 +2515,12 @@ function renderRadioView(lazyLoad = true) {
             var monitorDiv = data[i].monitor == 'Yes' ? '<div style="display:none">monitored</div>' : '';
 
             // Metadata div's
-            var bitrateDiv = (sortTag == 'bitrate' || sortTag == 'format') ? '<div class="radioview-metadata-text">' + data[i].bitrate + 'K ' + data[i].format + '</div>' : '';
-            var broadcasterDiv = (sortTag == 'broadcaster' && groupMethod == 'No grouping') ? '<div class="radioview-metadata-text">' + data[i].broadcaster + '</div>' : '';
-            var countryDiv = sortTag == 'region' ? '<div class="radioview-metadata-text">' + data[i].country + '</div>' : '';
-            var countryDiv = (sortTag == 'country' && groupMethod == 'No grouping') ? '<div class="radioview-metadata-text">' + data[i].country + '</div>' : '';
-            var languageDiv = (sortTag == 'language' && groupMethod == 'No grouping') ? '<div class="radioview-metadata-text">' + data[i].language + '</div>' : '';
-            var genreDiv = sortTag == 'genre' ? '<div class="radioview-metadata-text">' + data[i].genre + '</div>' : '';
+            var bitrateDiv = (sortTag == 'bitrate' || sortTag == 'format') ? '<div class="radioview-metadata-text">' + encodeHTMLEntities(data[i].bitrate + 'K ' + data[i].format) + '</div>' : '';
+            var broadcasterDiv = (sortTag == 'broadcaster' && groupMethod == 'No grouping') ? '<div class="radioview-metadata-text">' + encodeHTMLEntities(data[i].broadcaster) + '</div>' : '';
+            var countryDiv = sortTag == 'region' ? '<div class="radioview-metadata-text">' + encodeHTMLEntities(data[i].country) + '</div>' : '';
+            var countryDiv = (sortTag == 'country' && groupMethod == 'No grouping') ? '<div class="radioview-metadata-text">' + encodeHTMLEntities(data[i].country) + '</div>' : '';
+            var languageDiv = (sortTag == 'language' && groupMethod == 'No grouping') ? '<div class="radioview-metadata-text">' + encodeHTMLEntities(data[i].language) + '</div>' : '';
+            var genreDiv = sortTag == 'genre' ? '<div class="radioview-metadata-text">' + encodeHTMLEntities(data[i].genre) + '</div>' : '';
 
             // Output Favorites first
             if (groupMethod.includes('Favorites') && data[i].type.substring(0, 1) == 'f') {
@@ -2467,14 +2552,14 @@ function renderRadioView(lazyLoad = true) {
                         numericHeaderPrinted = true;
                     }
                     else if (isNaN(currentChr1) === true) {
-                        output += '<li class="horiz-rule-radioview">' + currentChr1 + '</li>';
+                        output += '<li class="horiz-rule-radioview">' + encodeHTMLEntities(currentChr1) + '</li>';
                     }
                 }
                 else if (sortTag == 'genre' && data[i][sortTag].split(', ')[0] != lastSortTagValue.split(', ')[0]) {
-                    output += '<li class="horiz-rule-radioview">' + data[i][sortTag].split(', ')[0] + '</li>';
+                    output += '<li class="horiz-rule-radioview">' + encodeHTMLEntities(data[i][sortTag].split(', ')[0]) + '</li>';
                 }
                 else if (sortTag != 'name' && sortTag != 'genre' && data[i][sortTag] != lastSortTagValue) {
-                    output += '<li class="horiz-rule-radioview">' + data[i][sortTag] + (sortTag == 'bitrate' ? ' kbps' : '') + '</li>';
+                    output += '<li class="horiz-rule-radioview">' + encodeHTMLEntities(data[i][sortTag]) + (sortTag == 'bitrate' ? ' kbps' : '') + '</li>';
                 }
             }
 
@@ -2486,11 +2571,11 @@ function renderRadioView(lazyLoad = true) {
 			} else {
 				var favToggle = '';
 			}
-    		output += '<li id="ra-' + (i + 1) + '" data-path="' + 'RADIO/' + data[i].name + '.pls" data-url="' + rbEscapeHtml(data[i].station) + '" data-name="' + rbEscapeHtml(data[i].name);
+    		output += '<li id="ra-' + (i + 1) + '" data-path="' + encodeHTMLEntities('RADIO/' + data[i].name + '.pls') + '" data-url="' + encodeHTMLEntities(data[i].station) + '" data-name="' + encodeHTMLEntities(data[i].name);
     		output += '"><div class="db-icon db-song db-browse db-action">' + radioViewLazy + encodeURIComponent(imgUrl) + '">' + favToggle + '</div><div class="cover-menu" data-toggle="context" data-target="#context-menu-radio-item"></div></div><div class="db-entry db-song db-browse"></div>';
             output += radioViewHdDiv;
 			output += radioViewBgDiv;
-            output += '<span class="station-name">' + data[i].name + '</span>';
+            output += '<span class="station-name">' + encodeHTMLEntities(data[i].name) + '</span>';
 			output += '<span class="station-type hide">' + data[i].type + '</span>';
             output += broadcasterDiv;
             output += countryDiv;
@@ -3261,7 +3346,7 @@ $(document).on('click', '.context-menu a', function(e) {
                 if (data['items'].length > 0) {
                     UI.dbEntry[4] = data['items'].length;
                     for (i = 0; i < data['items'].length; i++) {
-                        output += '<li id="pl-item-' + (i + 1) + '" class="pl-item" data-toggle="context" data-target="#context-menu-edit-pl-contents" data-path="' + data['items'][i]['path'] + '">';
+                        output += '<li id="pl-item-' + (i + 1) + '" class="pl-item" data-toggle="context" data-target="#context-menu-edit-pl-contents" data-path="' + encodeHTMLEntities(data['items'][i]['path']) + '">';
                         output += '<span class="pl-item-line1">' + data['items'][i]['name'] + '</span>';
                         output += '<span class="pl-item-line2">' + data['items'][i]['line2'] + '</span>';
             			output += '</li>';
@@ -3562,6 +3647,7 @@ $(document).on('click', '.context-menu a', function(e) {
         		$('#extra-tags').val(SESSION.json['extra_tags']);
                 $('#search_site span').text(SESSION.json['search_site']); // @Atair
                 $('#play-history-enabled span').text(SESSION.json['playhist']);
+                $('#renderer-controls span').text(SESSION.json['renderer_controls']);
 
                 // Cover Art
                 $('#cover-search-priority span').text(getKeyOrValue('key', SESSION.json['library_covsearchpri']));
@@ -3635,7 +3721,7 @@ $(document).on('click', '.context-menu a', function(e) {
     }
 	// Remove highlight after selecting action menu item (Folder view)
 	if (UI.dbEntry[3].substr(0, 3) == 'db-') {
-		$('#' + UI.dbEntry[3]).removeClass('active');
+		if (UI.dbEntry[3]) {$('#' + UI.dbEntry[3]).removeClass('active');}
 	} else if (UI.dbEntry[3].substr(0, 3) == 'pl-') {
 		$('#pl-item-' + (UI.dbEntry[0] + 1)).removeClass('active');
 	}
@@ -3742,6 +3828,7 @@ $('#btn-preferences-update').click(function(e){
     var scnSaverLayoutChange = false;
     var extraTagsChange = false;
     var playHistoryChange = false;
+    var rendererControlsChange = false;
 	var fontSizeChange = false;
     var lazyLoadChange = false;
     var playqueueArtChange = false;
@@ -3777,6 +3864,7 @@ $('#btn-preferences-update').click(function(e){
     if (SESSION.json['extra_tags'] != $('#extra-tags').val()) {extraTagsChange = true;}
     if (SESSION.json['search_site'] != $('#search_site span').text()) {libraryOptionsChange = true;} // @Atair
     if (SESSION.json['playhist'] != $('#play-history-enabled span').text()) {playHistoryChange = true;}
+    if (SESSION.json['renderer_controls'] != $('#renderer-controls span').text()) {rendererControlsChange = true;}
 
     // Cover Art
     if (SESSION.json['library_covsearchpri'] != getKeyOrValue('value', $('#cover-search-priority span').text())) {regenThumbsReqd = true;}
@@ -3839,6 +3927,7 @@ $('#btn-preferences-update').click(function(e){
     SESSION.json['extra_tags'] = $('#extra-tags').val();
     SESSION.json['search_site'] = $('#search_site span').text(); // @Atair
     SESSION.json['playhist'] = $('#play-history-enabled span').text();
+    SESSION.json['renderer_controls'] = $('#renderer-controls span').text();
 
     // Cover Art
     SESSION.json['library_covsearchpri'] = getKeyOrValue('value', $('#cover-search-priority span').text());
@@ -3963,6 +4052,7 @@ $('#btn-preferences-update').click(function(e){
             'extra_tags': SESSION.json['extra_tags'],
             'search_site': SESSION.json['search_site'], // @Atair
             'playhist': SESSION.json['playhist'],
+            'renderer_controls': SESSION.json['renderer_controls'],
 
             // Cover Art
             'library_covsearchpri': SESSION.json['library_covsearchpri'],
@@ -4010,7 +4100,7 @@ $('#btn-preferences-update').click(function(e){
         },
         function() {
             if (extraTagsChange || scnSaverStyleChange || scnSaverModeChange || scnSaverLayoutChange ||
-                playHistoryChange || libraryOptionsChange || clearLibcacheAllReqd || lazyLoadChange ||
+                playHistoryChange || rendererControlsChange || libraryOptionsChange || clearLibcacheAllReqd || lazyLoadChange ||
                 (SESSION.json['bgimage'] != '' && SESSION.json['cover_backdrop'] == 'No') || UI.bgImgChange == true
 			) {
                 notify(NOTIFY_TITLE_INFO, 'settings_updated_with_msg', ' The page will automatically refresh to make the settings effective.');
@@ -4845,7 +4935,7 @@ $('#context-backdrop').click(function(e){
 	$('.context-menu-lib').removeClass('open');
     if (currentView == 'folder' || currentView == 'radio' || currentView == 'playlist') {
         //console.log(UI.dbPos[UI.dbPos[10]], UI.dbEntry[3]);
-        $('#' + UI.dbEntry[3]).removeClass('active');
+        if (UI.dbEntry[3]) {$('#' + UI.dbEntry[3]).removeClass('active');}
         $('#db-search-results').css('font-weight', 'normal');
     }
     else if (currentView == 'tag') {
@@ -5234,7 +5324,7 @@ function submitLibraryUpdate (path = '') {
         $.getJSON('command/music-library.php?cmd=update_library', {'path': path}, function(data) {
             //console.log(data);
         });
-        notify(NOTIFY_TITLE_INFO, 'update_library', (path == '' ? '' : '<br>' + path));
+        notify(NOTIFY_TITLE_INFO, 'update_library', (path == '' ? '' : '<br>' + encodeHTMLEntities(path)));
     }
     else {
         notify(NOTIFY_TITLE_ALERT, 'library_updating');
