@@ -10,6 +10,7 @@ require_once __DIR__ . '/../inc/common.php';
 require_once __DIR__ . '/../inc/mpd.php';
 require_once __DIR__ . '/../inc/multiroom.php';
 require_once __DIR__ . '/../inc/queue.php';
+require_once __DIR__ . '/../inc/renderer.php';
 require_once __DIR__ . '/../inc/session.php';
 require_once __DIR__ . '/../inc/sql.php';
 
@@ -177,8 +178,8 @@ switch ($cmd[0]) {
 			$mpdCmd = 'stop';
 		} else if ($play) {
 			$mpdCmd = 'play';
-		} else if (substr($currentSong['file'], 0, 4) == 'http' && !isset($status['duration'])) {
-			// Radio station
+		} else if (substr($currentSong['file'], 0, 4) == 'http' && (isset($currentSong['Name']) || !isset($status['duration']))) {
+			// Radio station: ICY Name tag, or no duration (same rule as enhanceMetadata())
 			$mpdCmd = 'stop';
 		} else {
 			// Song file
@@ -358,82 +359,6 @@ function parseVolumeArgs($volCmd) {
 		return array('vol.sh' => '-mute', 'renderer' => 'mute');
 	}
 	return false;
-}
-
-// Active source, as named by the REST API
-function getActiveSource() {
-	$sources = array('' => 'mpd', 'inpactive' => 'input', 'btactive' => 'bluetooth',
-		'aplactive' => 'airplay', 'spotactive' => 'spotify', 'solactive' => 'soloist', 'qbzactive' => 'qobuz',
-		'slactive' => 'squeezelite', 'paactive' => 'plexamp', 'rbactive' => 'roonbridge');
-	return $sources[getActiveRenderer()];
-}
-function isControllableRenderer($source) {
-	return in_array($source, array('bluetooth', 'airplay', 'qobuz', 'squeezelite', 'soloist'));
-}
-function getSourceLabel($source) {
-	$labels = array('airplay' => 'AirPlay', 'roonbridge' => 'RoonBridge');
-	return isset($labels[$source]) ? $labels[$source] : ucfirst($source);
-}
-
-// Volume state of the current source: where the volume lives and what can be controlled
-// $rendererCmd: source_ctl.py command run first when the source is a controllable renderer
-function getVolumeState($dbh, $rendererCmd = 'get') {
-	$source = getActiveSource();
-
-	if (isControllableRenderer($source)) {
-		$state = array('volume' => null, 'muted' => 'no', 'source' => $source, 'scope' => 'source',
-			'can_volume' => false, 'can_mute' => false, 'can_transport' => false);
-		$result = null;
-		if ($rendererCmd == 'get') {
-			// Kept up to date by source_ctl.py watch while the renderer is active
-			$watched = json_decode((string)@file_get_contents(RENDVOL_CACHE_FILE), true);
-			if (is_array($watched) && isset($watched['source']) && $watched['source'] == $source) {
-				$result = $watched;
-			}
-		}
-		if ($result === null) {
-			$result = json_decode(sysCmd('/var/www/util/source_ctl.py ' . $source . ' ' . $rendererCmd)[0], true);
-		}
-		if (is_array($result) && !isset($result['error'])) {
-			$state = array_merge($state, $result);
-		}
-		if ($state['can_volume'] === false) {
-			$state['alert'] = 'Volume cannot be changed from moOde for ' . getSourceLabel($source);
-		}
-		return $state;
-	}
-
-	$volume = sqlQuery("SELECT value FROM cfg_system WHERE param='volknob'", $dbh)[0]['value'];
-	$mute = sqlQuery("SELECT value FROM cfg_system WHERE param='volmute'", $dbh)[0]['value'];
-	$state = array('volume' => $volume, 'muted' => ($mute == '0' ? 'no' : 'yes'), 'source' => $source);
-
-	if ($source == 'mpd' || $source == 'input') {
-		$mixer = sqlQuery("SELECT value FROM cfg_system WHERE param='mpdmixer'", $dbh)[0]['value'];
-		$scopes = array('hardware' => 'dac', 'software' => 'mpd', 'null' => 'camilladsp', 'none' => 'fixed');
-		$state['scope'] = $scopes[$mixer];
-		$state['can_volume'] = $state['scope'] != 'fixed';
-		$state['can_mute'] = $state['can_volume'];
-		$state['can_transport'] = $source == 'mpd';
-		if ($state['can_volume'] === false) {
-			$state['alert'] = 'Volume cannot be changed when MPD volume type is Fixed (0dB)';
-		}
-	} else {
-		// Spotify, RoonBridge, Plexamp (RoonBridge and Plexamp untested)
-		$state['scope'] = 'source';
-		$state['can_volume'] = false;
-		$state['can_mute'] = false;
-		$state['can_transport'] = false;
-		$state['alert'] = 'Volume cannot be changed from moOde for ' . getSourceLabel($source);
-	}
-
-	return $state;
-}
-
-// Transport command (toggle | previous | next) sent to the active renderer
-function rendererTransport($dbh, $rendererCmd) {
-	$state = getVolumeState($dbh, $rendererCmd);
-	return $state['can_transport'] === true ? array('state' => isset($state['state']) ? $state['state'] : $rendererCmd) :
-		array('alert' => 'Playback cannot be controlled from moOde for ' . getSourceLabel($state['source']));
 }
 
 // We use these session functions instead of phpSession() because CLI based REST

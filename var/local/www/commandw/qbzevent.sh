@@ -128,7 +128,7 @@ if [[ $QBZ_EVENT == "QconnectSessionChanged" && $QBZ_IS_ACTIVE == "true" && $QBZ
 	# Local
 	if [[ $CDSP_VOLSYNC == "on" ]]; then
 		# Set 0dB CDSP volume
-		sed -i '0,/- -.*/s//- 0.0/' /var/lib/cdsp/statefile.yml
+		/var/www/util/sysutil.sh set-cdspvol 0.0 live
 	elif [[ $ALSAVOLUME != "none" ]]; then
 		# Set 0dB ALSA volume
 		/var/www/util/sysutil.sh set-alsavol "$AMIXNAME" $ALSAVOLUME_MAX
@@ -200,7 +200,10 @@ if [[ $QBZ_EVENT == "TrackStarted" ]]; then
 		--arg i "$PLAYSTATE" \
 		'{fecmd: $a, title: $b, artist: $c, album: $d, duration: $e, cover_url: $f, sformat: $g, oformat: $h, playstate: $i}')
 	echo -e "$METADATA_JSON" > $QBZMETA_CACHE_FILE
-	/var/www/util/send-fecmd.php "$METADATA_JSON"
+	# An inactive renderer still reports the state of the remote session
+	if [[ $QBZACTIVE == "1" ]]; then
+		/var/www/util/send-fecmd.php "$METADATA_JSON"
+	fi
 fi
 
 # Playstate paused/playing
@@ -241,7 +244,9 @@ if [[ $QBZ_EVENT == "PlaybackStateChanged" ]]; then
 			'{fecmd: $a, title: $b, artist: $c, album: $d, duration: $e, cover_url: $f, sformat: $g, oformat: $h, playstate: $i}')
 		debug_log "- Update cache: playstate=$PLAYSTATE"
 		echo -e "$METADATA_JSON" > $QBZMETA_CACHE_FILE
-		debug_log "- Send to front-end"
-		/var/www/util/send-fecmd.php "$METADATA_JSON"
+		if [[ $QBZACTIVE == "1" ]]; then
+			debug_log "- Send to front-end"
+			/var/www/util/send-fecmd.php "$METADATA_JSON"
+		fi
 	fi
 fi

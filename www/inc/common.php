@@ -469,32 +469,20 @@ function parseDelimFile($data, $delim) {
 
 // Determine if a renderer is active
 function chkRendererActive() {
-	$result = sqlQuery("SELECT value from cfg_system WHERE param in (
-		'btactive', 'aplactive', 'spotactive', 'qbzactive', 'solactive', 'slactive', 'paactive',
-		'rbactive', 'inpactive')", sqlConnect());
-
-	$active = false;
-	foreach ($result as $row) {
-		if ($row['value'] == '1') {
-			$active = true;
-		}
-	}
-
-	return $active;
+	return getActiveRenderer() != '';
 }
 
 // Return the active renderer flag, empty string if none
 // If several flags are set the first one in this order wins, slactive stays set while no LMS answers
 function getActiveRenderer() {
-	$result = sqlQuery("SELECT param, value from cfg_system WHERE param in (
-		'btactive', 'aplactive', 'spotactive', 'qbzactive', 'solactive', 'slactive', 'paactive',
-		'rbactive', 'inpactive')", sqlConnect());
+	$result = sqlQuery("SELECT param, value from cfg_system WHERE param in ('" .
+		implode("', '", array_keys(SOURCE_FLAGS)) . "')", sqlConnect());
 
 	$flags = array();
 	foreach ($result as $row) {
 		$flags[$row['param']] = $row['value'];
 	}
-	foreach (array('inpactive', 'btactive', 'aplactive', 'spotactive', 'solactive', 'qbzactive', 'rbactive', 'paactive', 'slactive') as $flag) {
+	foreach (array_keys(SOURCE_FLAGS) as $flag) {
 		if (isset($flags[$flag]) && $flags[$flag] == '1') {
 			return $flag;
 		}
@@ -588,6 +576,7 @@ function storeBackLink($section, $tpl) {
 		'eqg-config.html'	=> '/snd-config.php',
 		'eqp-config.html'	=> '/snd-config.php',
 		'gpio-config.html'	=> '/per-config.php',
+		'mqtt-config.html'	=> '/sys-config.php',
 		'spo-config.html' 	=> '/ren-config.php',
 		'sol-config.html' 	=> '/ren-config.php',
 		'sqe-config.html'	=> '/ren-config.php',
@@ -648,7 +637,7 @@ function setAltBackLink() {
 function sendFECmd ($cmd) {
 	// DEBUG:
 	//workerLog('sendFECmd(): ' . $cmd);
-	if (false === ($ports = file(PORT_FILE, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES))) {
+	if (false === ($ports = readPortFile())) {
 		// This case is ok and occurs if UI has never been started
 		debugLog('sendFECmd(): File open failed, UI has never been opened in Browser');
 	} else {
@@ -657,7 +646,7 @@ function sendFECmd ($cmd) {
 		$retry_count = 0;
 		while (count($ports) === 0) {
 			++$retry_count;
-			$ports = file(PORT_FILE, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+			$ports = readPortFile() ?: array();
 			sleep (1);
 			if (--$retry_limit == 0) {
 				break;
@@ -666,17 +655,70 @@ function sendFECmd ($cmd) {
 
 		foreach ($ports as $port) {
 			if (false !== ($sock = socket_create(AF_INET, SOCK_STREAM, SOL_TCP))) {
-				if (false !== ($result = socket_connect($sock, '127.0.0.1', $port))) {
+				// NOTE: A port nothing listens on anymore is dropped by the next updPortFile()
+				if (false !== ($result = @socket_connect($sock, '127.0.0.1', $port))) {
 					sockWrite($sock, $cmd);
-					socket_close($sock);
-				} else {
-					sysCmd('sed -i /' . $port . '/d ' . PORT_FILE);
 				}
+				socket_close($sock);
 			} else {
 				workerLog('sendFECmd(): Socket create failed');
 			}
 		}
 	}
+}
+
+// Ports of the waiting engine-cmd.php requests
+function readPortFile() {
+	if (false === ($fh = @fopen(PORT_FILE, 'r'))) {
+		return false;
+	}
+	flock($fh, LOCK_SH);
+	$ports = preg_split('/\s+/', stream_get_contents($fh), -1, PREG_SPLIT_NO_EMPTY);
+	flock($fh, LOCK_UN);
+	fclose($fh);
+	return $ports;
+}
+
+// Add or remove the port of an engine-cmd.php request and drop the ports nothing listens on anymore
+// NOTE: Only engine-cmd.php writes the file, it owns it
+function updPortFile($port, $action) {
+	if (false === ($fh = @fopen(PORT_FILE, 'c+'))) {
+		return false;
+	}
+	flock($fh, LOCK_EX);
+	$listening = getLocalListeningPorts();
+	$ports = array();
+	foreach (preg_split('/\s+/', stream_get_contents($fh), -1, PREG_SPLIT_NO_EMPTY) as $p) {
+		// NOTE: Keep every port when the listening ports can't be read
+		if ($p != $port && ($listening === false || in_array($p, $listening))) {
+			$ports[] = $p;
+		}
+	}
+	if ($action == 'add') {
+		$ports[] = (string)$port;
+	}
+	ftruncate($fh, 0);
+	rewind($fh);
+	fwrite($fh, empty($ports) ? '' : implode("\n", $ports) . "\n");
+	fflush($fh);
+	flock($fh, LOCK_UN);
+	fclose($fh);
+	return true;
+}
+
+// TCP ports listening on 127.0.0.1, false if they can't be read
+function getLocalListeningPorts() {
+	if (false === ($lines = @file('/proc/net/tcp', FILE_IGNORE_NEW_LINES))) {
+		return false;
+	}
+	$ports = array();
+	foreach ($lines as $line) {
+		$fields = preg_split('/\s+/', trim($line));
+		if (isset($fields[3]) && $fields[3] == '0A' && strpos($fields[1], '0100007F:') === 0) {
+			$ports[] = (string)hexdec(substr($fields[1], 9));
+		}
+	}
+	return $ports;
 }
 
 // Send a pairing decision to the Bluetooth agent (bt_pairing_agent.py) over its
