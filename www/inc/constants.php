@@ -58,8 +58,17 @@ const QBZMETA_CACHE_FILE = '/var/local/www/qbzmeta.json';
 const SPOTMETA_CACHE_FILE = '/var/local/www/spotmeta.json';
 const SOLMETA_CACHE_FILE = '/var/local/www/solmeta.json';
 const BTMETA_CACHE_FILE = '/var/local/www/btmeta.json';
-// Source volume state, written by source_ctl.py watch
+// Squeezelite metadata and source volume state, written by source_ctl.py watch
+const SLMETA_CACHE_FILE = '/var/local/www/slmeta.json';
 const RENDVOL_CACHE_FILE = '/var/local/www/rendvol.json';
+// Commands to the source, run by source_ctl.py watch
+const SOURCE_CTL_SOCKET = '/run/source_ctl.sock';
+// Active source flags and their REST API source name, in the order getActiveRenderer() picks one when several are set
+const SOURCE_FLAGS = array('inpactive' => 'input', 'btactive' => 'bluetooth', 'aplactive' => 'airplay',
+	'spotactive' => 'spotify', 'solactive' => 'soloist', 'qbzactive' => 'qobuz', 'rbactive' => 'roonbridge',
+	'paactive' => 'plexamp', 'slactive' => 'squeezelite');
+// Sources whose volume and transport source_ctl.py controls
+const CONTROLLABLE_SOURCES = array('bluetooth', 'airplay', 'qobuz', 'squeezelite', 'soloist');
 // Spotify Soloist
 const SOLOIST_BIN = '/usr/local/bin/soloist';
 const SOLOIST_KEY_FILE = '/var/local/www/soloist.key';
@@ -184,6 +193,7 @@ const NAME_SPOTIFY = 'Spotify Connect';
 const NAME_QOBUZ = 'Qobuz Connect';
 const NAME_SOLOIST = 'Spotify Soloist';
 const NAME_SQUEEZELITE = 'Squeezelite';
+const NAME_MQTT = 'MQTT';
 const NAME_UPNP = 'UPnP';
 const NAME_DLNA = 'DLNA';
 const NAME_PLEXAMP = 'Plexamp';

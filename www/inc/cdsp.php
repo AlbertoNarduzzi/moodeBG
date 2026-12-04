@@ -55,7 +55,7 @@ class CamillaDsp {
     function setPlaybackDevice($cardNum, $outputMode = 'plughw') {
         if($this->configFile != null && $this->configFile != 'off' && $this->configFile != 'custom') {
 			$this->device = $cardNum;
-			if ($_SESSION['peppy_display'] == '1') {
+			if ($_SESSION['peppy_display'] == '1' || $_SESSION['enable_peppyalsa'] == '1') {
 				$alsaDevice = 'peppy';
 			} else if ($_SESSION['audioout'] == 'Bluetooth') {
 				$alsaDevice = 'btstream';
@@ -243,12 +243,6 @@ class CamillaDsp {
         $result['msg'] = str_replace('Config is', 'Configuration is', $output);
 
         return $result;
-    }
-
-    function upgradeConfigFile($configName) {
-        $configFullPath = $this->CAMILLA_CONFIG_DIR . '/configs/' . $configName;
-        exec('/var/www/util/cdsp_config_update.py "' . $configFullPath . '"', $output, $exitcode);
-        return $this->checkConfigFile($configName);
     }
 
     /**
@@ -658,8 +652,8 @@ class CamillaDsp {
         return (intval($result * 100) / 100);
     }
 
-    static function setCDSPVolTo0dB ($vol = '0.0') {
-        sysCmd("sed -i '0,/- -.*/s//- " . $vol . "/' /var/lib/cdsp/statefile.yml");
+    static function setCDSPVolTo0dB ($vol = '0.0', $live = false) {
+        sysCmd('/var/www/util/sysutil.sh set-cdspvol ' . $vol . ($live ? ' live' : ''));
     }
 
     static function calcMappedDbVol($volume, $dynamic_range) {

@@ -10,7 +10,8 @@
 # Usage: source_ctl.py <renderer> <command> [N]
 #   renderer: qobuz | bluetooth | airplay | squeezelite | soloist
 #   command:  get | set N | up N | dn N | mute | toggle | play | pause | stop | previous | next
-#             watch: keep RENDVOL_FILE up to date until stopped (started by the worker)
+#             watch: keep RENDVOL_FILE up to date until stopped (started by the worker),
+#             and run the commands sent to SOCKET ('<renderer> <command> [N]', one JSON line back)
 #   mpd get | watch: MPD and Input sources, the knob follows the volume MPD clients set
 #
 
@@ -27,6 +28,7 @@ import time
 DBUS_PROPS = 'org.freedesktop.DBus.Properties'
 DBUS_OBJMGR = 'org.freedesktop.DBus.ObjectManager'
 RENDVOL_FILE = '/var/local/www/rendvol.json'
+SOCKET = '/run/source_ctl.sock'
 SQLDB = '/var/local/www/db/moode-sqlite3.db'
 MPD_ADDR = ('127.0.0.1', 6600)
 RENDERER_FLAGS = ('btactive', 'aplactive', 'spotactive', 'qbzactive', 'solactive', 'slactive', 'paactive', 'rbactive')
@@ -176,6 +178,7 @@ def write_json(path, data):
 class Renderer:
 	"""volume_state() returns (level 0-100, muted) or None"""
 	can_mute = True
+	meta_file = None
 
 	def volume_state(self):
 		return None
@@ -185,6 +188,9 @@ class Renderer:
 
 	def play_state(self):
 		"""play | pause | stop, or None"""
+		return None
+
+	def metadata(self):
 		return None
 
 	def watch(self, publish):
@@ -383,6 +389,12 @@ class Squeezelite(Renderer):
 	HTTP_PORT = 9000
 	CLI_PORT = 9090
 	VERBS = {'toggle': ['pause'], 'play': ['pause', '0'], 'pause': ['pause', '1'], 'stop': ['stop'], 'next': ['playlist', 'index', '+1'], 'previous': ['playlist', 'index', '-1']}
+	# Track tags for the metadata, read with the volume in the same request
+	STATUS_TAGS = 'tags:algdKroTI'
+	CODECS = {'flc': 'FLAC', 'alc': 'ALAC', 'ops': 'Opus', 'aif': 'AIFF', 'mp3': 'MP3', 'aac': 'AAC',
+		'ogg': 'Ogg', 'wav': 'WAV', 'wma': 'WMA', 'pcm': 'PCM', 'dsf': 'DSD', 'dff': 'DSD'}
+	PLACEHOLDERS = ('No Artist', 'No Album', 'No Genre')
+	meta_file = '/var/local/www/slmeta.json'
 
 	def __init__(self):
 		self.status = {}
@@ -432,7 +444,7 @@ class Squeezelite(Renderer):
 		return None if result is None else result.get('result')
 
 	def volume_state(self):
-		status = (self.request(['status', '-', 1], self.player) if self.player else None) or {}
+		status = (self.request(['status', '-', 1, self.STATUS_TAGS], self.player) if self.player else None) or {}
 		self.status = status
 		if 'mixer volume' not in status:
 			return None
@@ -448,6 +460,31 @@ class Squeezelite(Renderer):
 	def play_state(self):
 		# Read by volume_state(), called first in state()
 		return self.status.get('mode') if self.status.get('mode') in ('play', 'pause', 'stop') else None
+
+	def metadata(self):
+		# Read by volume_state(), called first in state(). A stream carries its tags in remoteMeta
+		entry = (self.status.get('playlist_loop') or [{}])[0]
+		track = dict(entry, **{k: v for k, v in (self.status.get('remoteMeta') or {}).items() if v})
+		if not track:
+			return None
+		def text(key):
+			value = str(track.get(key, '')).strip()
+			return '' if value in self.PLACEHOLDERS else value
+		raw_type = text('type')
+		codec = self.CODECS.get(raw_type.lower(), raw_type)
+		try:
+			sformat = '%s %d/%g kHz' % (codec, int(track['samplesize']), int(track['samplerate']) / 1000.0)
+		except (KeyError, TypeError, ValueError):
+			sformat = codec
+		cover = text('artwork_url')
+		if cover and not cover.startswith(('http://', 'https://')):
+			cover = 'http://%s:%d/%s' % (self.host, self.HTTP_PORT, cover.lstrip('/'))
+		try:
+			duration = str(round(float(track.get('duration') or 0)))
+		except (TypeError, ValueError):
+			duration = '0'
+		return {'title': text('title'), 'artist': text('artist'), 'album': text('album'), 'genre': text('genre'),
+			'duration': duration, 'cover_url': cover, 'sformat': sformat, 'oformat': ''}
 
 	def watch(self, publish):
 		# LMS CLI notifications for this player, re-read when quiet or after a reconnect
@@ -588,21 +625,23 @@ class Mpd(Renderer):
 		self.last = None
 
 	def volume_state(self):
-		rows = sql("SELECT param, value FROM cfg_system WHERE param IN ('volknob', 'volmute', 'mpdmixer', 'cardnum', 'amixname', '" +
+		rows = sql("SELECT param, value FROM cfg_system WHERE param IN ('volknob', 'volmute', 'mpdmixer', 'cardnum', 'amixname', 'slsvc', '" +
 			"', '".join(RENDERER_FLAGS) + "')")
 		cfg = dict(rows or [])
 		if 'volknob' not in cfg or cfg.get('mpdmixer') == 'none':
 			return None
-		knob, muted = int(cfg['volknob']), cfg.get('volmute') == '1'
-		level = alsa_volume(cfg.get('cardnum'), cfg.get('amixname')) if cfg.get('mpdmixer') == 'hardware' else mpd_volume()
-		last, self.last = self.last, None if level is None else (level, knob, muted)
-		# Only a change of the volume alone: not vol.sh (it updates the knob first), an MPD restart or a renderer session
-		if (last is None or level is None or level == last[0] or (knob, muted) != last[1:] or
-			any(cfg.get(flag) == '1' for flag in RENDERER_FLAGS) or (level == knob and not muted) or (muted and level == 0)):
+		knob, muted, mixer = int(cfg['volknob']), cfg.get('volmute') == '1', cfg.get('mpdmixer')
+		level = alsa_volume(cfg.get('cardnum'), cfg.get('amixname')) if mixer == 'hardware' else mpd_volume()
+		last, self.last = self.last, None if level is None else (level, knob, muted, mixer)
+		# Only a change of the volume alone: not vol.sh (it updates the knob first), a volume type change, an MPD restart
+		# or a renderer session. The Squeezelite service sets the DAC to its maximum when it starts, before any session
+		if (last is None or level is None or level == last[0] or (knob, muted, mixer) != last[1:] or
+			any(cfg.get(flag) == '1' for flag in RENDERER_FLAGS) or cfg.get('slsvc') == '1' or
+			(level == knob and not muted) or (muted and level == 0)):
 			return knob, muted
 		sql("UPDATE cfg_system SET value=? WHERE param='volknob'", (str(level),))
 		sql("UPDATE cfg_system SET value='0' WHERE param='volmute'")
-		self.last = (level, level, False)
+		self.last = (level, level, False, mixer)
 		return level, False
 
 	def watch(self, publish):
@@ -615,45 +654,79 @@ class Mpd(Renderer):
 RENDERERS = {'qobuz': Qobuz, 'bluetooth': Bluetooth, 'airplay': AirPlay, 'squeezelite': Squeezelite, 'soloist': Soloist, 'mpd': Mpd}
 TRANSPORT = ('toggle', 'play', 'pause', 'stop', 'previous', 'next')
 
+def serve(name, renderer, lock):
+	# Commands from the REST API, run here instead of in a new process per call. The watched renderer's instance is
+	# reused, another renderer (the source just changed) gets a new one
+	import grp
+	try:
+		if os.path.exists(SOCKET):
+			os.unlink(SOCKET)
+		server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+		server.bind(SOCKET)
+		os.chown(SOCKET, 0, grp.getgrnam('www-data').gr_gid)
+		os.chmod(SOCKET, 0o660)
+		server.listen(8)
+	except (OSError, KeyError):
+		return
+	while True:
+		conn, _ = server.accept()
+		with conn:
+			try:
+				conn.settimeout(1)
+				args = conn.makefile('rb').readline(256).decode(errors='replace').split()
+				with lock:
+					state = run(args, renderer if args[:1] == [name] else None)
+			except Exception as e:
+				state = {'error': str(e)}
+			try:
+				conn.sendall(json.dumps(state).encode() + b'\n')
+			except OSError:
+				pass
+
 def watch(name):
+	import threading
 	if name != 'mpd':
 		# Before the first bus connection, so D-Bus signals reach the GLib main loop
 		import dbus.mainloop.glib
 		dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
 	renderer = RENDERERS[name]()
-	last = {'state': None}
+	# publish() and the commands share the renderer
+	lock = threading.Lock()
+	last = {'state': None, 'meta': None}
 	def publish():
-		state = renderer.state()
-		state['source'] = name
-		if state != last['state']:
-			write_json(RENDVOL_FILE, state)
-			last['state'] = state
-			if name != 'mpd':
-				subprocess.Popen([SEND_FECMD, 'update_rendvol'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+		with lock:
+			state = renderer.state()
+			state['source'] = name
+			if state != last['state']:
+				write_json(RENDVOL_FILE, state)
+				last['state'] = state
+				if name != 'mpd':
+					subprocess.Popen([SEND_FECMD, 'update_rendvol'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+			meta = renderer.metadata()
+			if renderer.meta_file and meta is not None and meta != last['meta']:
+				write_json(renderer.meta_file, meta)
+				last['meta'] = meta
+	threading.Thread(target=serve, args=(name, renderer, lock), daemon=True).start()
 	renderer.watch(publish)
 	return 0
 
-def main(argv):
-	if len(argv) < 3 or argv[1] not in RENDERERS:
-		print(json.dumps({'error': 'Usage: source_ctl.py <renderer> get|set N|up N|dn N|mute|toggle|play|pause|stop|previous|next|watch'}))
-		return 1
-	command = argv[2]
-	if command == 'watch':
-		return watch(argv[1])
-	if argv[1] == 'mpd' and command != 'get':
-		print(json.dumps({'error': 'Usage: source_ctl.py mpd get|watch'}))
-		return 1
+def run(args, renderer=None):
+	# args: <renderer> <command> [N]. Returns the renderer's volume state, or {'error': ...}
+	if len(args) < 2 or args[0] not in RENDERERS:
+		return {'error': 'Usage: source_ctl.py <renderer> get|set N|up N|dn N|mute|toggle|play|pause|stop|previous|next|watch'}
+	command = args[1]
+	if args[0] == 'mpd' and command != 'get':
+		return {'error': 'Usage: source_ctl.py mpd get|watch'}
 	amount = None
 	if command in ('set', 'up', 'dn'):
-		if len(argv) < 4 or not argv[3].isdigit():
-			print(json.dumps({'error': 'N must only contain digits 0-9'}))
-			return 1
-		amount = int(argv[3])
+		if len(args) < 3 or not args[2].isdigit():
+			return {'error': 'N must only contain digits 0-9'}
+		amount = int(args[2])
 	elif command != 'get' and command != 'mute' and command not in TRANSPORT:
-		print(json.dumps({'error': 'Invalid command ' + command}))
-		return 1
+		return {'error': 'Invalid command ' + command}
 
-	renderer = RENDERERS[argv[1]]()
+	if renderer is None:
+		renderer = RENDERERS[args[0]]()
 	level = None
 	muted = None
 	played = None
@@ -670,8 +743,14 @@ def main(argv):
 	if command in TRANSPORT:
 		# The command's result: play | pause where the renderer reports it on toggle, else the command
 		state['state'] = played or command
+	return state
+
+def main(argv):
+	if len(argv) == 3 and argv[1] in RENDERERS and argv[2] == 'watch':
+		return watch(argv[1])
+	state = run(argv[1:])
 	print(json.dumps(state))
-	return 0
+	return 1 if 'error' in state else 0
 
 if __name__ == '__main__':
 	sys.exit(main(sys.argv))

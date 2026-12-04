@@ -13,6 +13,7 @@ require_once __DIR__ . '/../inc/autocfg.php';
 require_once __DIR__ . '/../inc/cdsp.php';
 require_once __DIR__ . '/../inc/eqp.php';
 require_once __DIR__ . '/../inc/mpd.php';
+require_once __DIR__ . '/../inc/mqtt.php';
 require_once __DIR__ . '/../inc/multiroom.php';
 require_once __DIR__ . '/../inc/music-library.php';
 require_once __DIR__ . '/../inc/music-source.php';
@@ -364,6 +365,15 @@ workerLog('worker: Home folder:   ' . $_SESSION['home_dir']);
 workerLog('worker: Time zone:     ' . $_SESSION['timezone']);
 workerLog('worker: Kbd layout:    ' . $_SESSION['keyboard']);
 workerLog('worker: Locale:        ' . sysCmd('cat /etc/default/locale | grep LANG= | cut -d"=" -f2')[0]);
+
+// NGINX version header (X-Moode-Server-Ver)
+$nginxVerConf = '/etc/nginx/moode-version.conf';
+$nginxVerHeader = 'add_header X-Moode-Server-Ver "' . explode(' ', getMoodeRel('verbose'))[0] . '" always;';
+if (!file_exists($nginxVerConf) || trim(file_get_contents($nginxVerConf)) != $nginxVerHeader) {
+	sysCmd("echo '" . $nginxVerHeader . "' | sudo tee " . $nginxVerConf . ' > /dev/null');
+	sysCmd('systemctl reload nginx');
+	workerLog('worker: NGINX version header: updated');
+}
 
 // HDMI port(s)
 // They are always on in Bookworm
@@ -1577,6 +1587,15 @@ workerLog('worker: --');
 // Renderer volume watch
 stopRendererWatch();
 
+// MQTT bridge
+if (!isset($_SESSION['mqttsvc'])) {
+	$_SESSION['mqttsvc'] = '0';
+}
+if ($_SESSION['mqttsvc'] == '1') {
+	startMqtt();
+}
+workerLog('worker: MQTT:                 ' . ($_SESSION['mqttsvc'] == '1' ? 'started' : 'off'));
+
 // Software update auto-check
 if (!isset($_SESSION['updater_auto_check'])) {
 	$_SESSION['updater_auto_check'] = 'Off';
@@ -1632,9 +1651,8 @@ if (chkRendererActive() === true) {
 	// Set Knob volume to 0
 	phpSession('write', 'volknob', '0');
 	sysCmd('/var/www/util/vol.sh 0');
-	$result = sqlQuery("UPDATE cfg_system SET value='0' WHERE param='btactive' OR param='aplactive' OR
-		param='spotactive' OR param='qbzactive' OR param='solactive' OR param='slactive' OR param='paactive' OR param='rbactive' OR
-		param='inpactive'", $dbh);
+	$result = sqlQuery("UPDATE cfg_system SET value='0' WHERE param IN ('" .
+		implode("', '", array_keys(SOURCE_FLAGS)) . "')", $dbh);
 	workerLog('worker: Active flags:         at least one true');
 	workerLog('worker: Reset flags:          all reset to false');
 	workerLog('worker: MPD volume:           set to 0');
@@ -1644,7 +1662,7 @@ if (chkRendererActive() === true) {
 }
 
 // Engine-mpd socket timeout: Default is 600000 secs (7 days)
-$sockTimeout = $_SESSION['empd_socket_timeout'] == 'default' ? MPD_DEFAULT_SOCKET_TIMEOUT : $timeout;
+$sockTimeout = $_SESSION['empd_socket_timeout'] == 'default' ? MPD_DEFAULT_SOCKET_TIMEOUT : $_SESSION['empd_socket_timeout'];
 workerLog('worker: Engine-mpd:           socket timeout (' . $sockTimeout . ' secs)');
 
 //----------------------------------------------------------------------------//
@@ -2089,6 +2107,46 @@ while (true) {
 
 // RENDERERS
 
+// The renderer that connects takes over: end the other sessions without restoring the volume it has set
+function stopOtherRenderers($newFlag) {
+	$renderers = array(
+		'aplactive' => array('airplaysvc', 'stopAirPlay', 'startAirPlay'),
+		'spotactive' => array('spotifysvc', 'stopSpotify', 'startSpotify'),
+		'qbzactive' => array('qobuzsvc', 'stopQobuz', 'startQobuz'),
+		'solactive' => array('soloistsvc', 'stopSoloist', 'startSoloist')
+	);
+	foreach ($renderers as $flag => $fn) {
+		if ($flag != $newFlag && $GLOBALS[$flag] == '1') {
+			workerLog('worker: ' . $newFlag . ' takes over, stopping ' . $flag);
+			// NOTE: Cleared first so the disconnect event of the stopped renderer neither restores the volume nor resumes MPD
+			phpSession('write', $flag, '0');
+			$fn[1](true);
+			if ($_SESSION[$fn[0]] == '1') {
+				$fn[2]();
+			}
+		}
+	}
+
+	// The newcomer may have opened the audio device while the previous source (MPD or a stopped renderer) still held it:
+	// its output then failed and is not retried. Restart its stream when it plays but the device is not open
+	$sourceCtl = array('aplactive' => 'airplay', 'qbzactive' => 'qobuz', 'solactive' => 'soloist', 'btactive' => 'bluetooth');
+	if (isset($sourceCtl[$newFlag]) && !isPlaybackDeviceOpen($_SESSION['cardnum'])) {
+		$state = json_decode(sourceCtl($sourceCtl[$newFlag] . ' get'), true);
+		if (isset($state['state']) && $state['state'] == 'play') {
+			workerLog('worker: ' . $newFlag . ' output not open, restarting its stream');
+			sourceCtl($sourceCtl[$newFlag] . ' pause');
+			// NOTE: Soloist's PipeWire output only reopens the device from its suspended state: it stays in error after
+			// the failed open, or running on a CamillaDSP that exited. Wait for it to suspend once paused (up to 3 secs)
+			if ($newFlag == 'solactive') {
+				for ($i = 0; $i < 30 && getSoloistOutputState() != 'suspended'; $i++) {
+					usleep(100000);
+				}
+			}
+			sourceCtl($sourceCtl[$newFlag] . ' play');
+		}
+	}
+}
+
 // Bluetooth
 function chkBtActive() {
 	if (in_array($_SESSION['i2sdevice'], INP_SELECT_DEVICES)) {
@@ -2103,6 +2161,7 @@ function chkBtActive() {
 		if ($_SESSION['btactive'] == '0') {
 			phpSession('write', 'btactive', '1');
 			$GLOBALS['scnsaver_timeout'] = $_SESSION['scnsaver_timeout'];
+			stopOtherRenderers('btactive');
 			sysCmd('mpc stop'); // For added robustness
 			sendFECmd('btactive1');
 			startBtMeta();
@@ -2112,7 +2171,7 @@ function chkBtActive() {
 		        setALSAVolTo0dB($_SESSION['alsavolume_max_bt']);
 			}
 	        if ($_SESSION['camilladsp'] != 'off') {
-	            CamillaDSP::setCDSPVolTo0dB($_SESSION['cdspvolume_max_bt'] . '.0');
+	            CamillaDSP::setCDSPVolTo0dB($_SESSION['cdspvolume_max_bt'] . '.0', true);
 	        }
 
 			// Multiroom receivers
@@ -2181,6 +2240,7 @@ function chkAplActive() {
 		if ($GLOBALS['aplactive'] == '0') {
 			$GLOBALS['aplactive'] = '1';
 			$GLOBALS['scnsaver_timeout'] = $_SESSION['scnsaver_timeout'];
+			stopOtherRenderers('aplactive');
 			// NOTE: This is now done by the spspost.sh script
 			//sendFECmd('aplactive1');
 		}
@@ -2201,6 +2261,7 @@ function chkSpotActive() {
 		if ($GLOBALS['spotactive'] == '0') {
 			$GLOBALS['spotactive'] = '1';
 			$GLOBALS['scnsaver_timeout'] = $_SESSION['scnsaver_timeout'];
+			stopOtherRenderers('spotactive');
 			// NOTE: This is now done by the spotevent.sh script
 			//sendFECmd('spotactive1');
 		}
@@ -2221,6 +2282,7 @@ function chkQbzActive() {
 		if ($GLOBALS['qbzactive'] == '0') {
 			$GLOBALS['qbzactive'] = '1';
 			$GLOBALS['scnsaver_timeout'] = $_SESSION['scnsaver_timeout'];
+			stopOtherRenderers('qbzactive');
 			// NOTE: This is now done by the qbzevent.sh script
 			//sendFECmd('qbzactive1');
 		}
@@ -2243,6 +2305,7 @@ function chkSolActive() {
 		if ($GLOBALS['solactive'] == '0') {
 			$GLOBALS['solactive'] = '1';
 			$GLOBALS['scnsaver_timeout'] = $_SESSION['scnsaver_timeout'];
+			stopOtherRenderers('solactive');
 			// NOTE: This is done by the solevent.sh script
 			//sendFECmd('solactive1');
 		}
@@ -3098,6 +3161,9 @@ function runQueuedJob() {
 				// Output device change: 0=no change | 1=changed
 				if ($deviceChange == '1') {
 					$startPlay = false;
+					if ($_SESSION['camilladsp'] != 'off' && $_SESSION['mpdmixer'] != 'null') {
+						CamillaDSP::setCDSPVolTo0dB();
+					}
 					sysCmd('/var/www/util/vol.sh 0');
 				}
 				// Volume type change: 0=no change | camilladsp | hardware | software | fixed
@@ -3699,6 +3765,18 @@ function runQueuedJob() {
 		case 'external_antenna':
 			$value = $_SESSION['w_queueargs'] == '0' ? '#' : '';
 			updBootConfigTxt('upd_external_antenna', $value);
+			break;
+		case 'mqttsvc':
+			stopMqtt();
+			if ($_SESSION['mqttsvc'] == '1') {
+				startMqtt();
+			}
+			break;
+		case 'mqtt_remove':
+			stopMqtt();
+			foreach (removeMqtt() as $line) {
+				workerLog('worker: MQTT ' . $line);
+			}
 			break;
 		case 'actled': // LED0
 			if ($_SESSION['pi_modelnum'] < 5) {
