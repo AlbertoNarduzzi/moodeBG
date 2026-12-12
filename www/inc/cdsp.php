@@ -116,6 +116,15 @@ class CamillaDsp {
         $this->configFile = $configName;
     }
 
+    // Link the config, set its devices when Default device is on, then reload it or change the volume type
+    function activateConfig($newMode, $currentMode) {
+        $this->selectConfig($newMode);
+        if ($_SESSION['cdsp_fix_playback'] == 'Yes') {
+            $this->setPlaybackDevice($_SESSION['cardnum'], $_SESSION['alsa_output_mode']);
+        }
+        $this->updCDSPConfig($newMode, $currentMode, $this);
+    }
+
     function reloadConfig() {
         if ($this->configFile != 'off') {
             sysCmd('killall -s SIGHUP camilladsp');
@@ -131,11 +140,14 @@ class CamillaDsp {
         if ($quickConvConfig) {
             $parts = explode(',', $quickConvConfig);
             if (count($parts) == 4) {
+                // IR format names stored before CamillaDSP 3
+                $legacyIRTypes = array('S16LE' => 'S16_LE', 'S24LE' => 'S24_4_RJ_LE', 'S24LE3' => 'S24_3_LE',
+                    'S32LE' => 'S32_LE', 'FLOAT32LE' => 'F32_LE', 'FLOAT64LE' => 'F64_LE');
                 $config = array(
                     'gain' => $parts[0],
                     'irl' => $parts[1],
                     'irr' => $parts[2],
-                    'irtype' => $parts[3]);
+                    'irtype' => $legacyIRTypes[$parts[3]] ?? $parts[3]);
             }
         }
         return $config;
@@ -599,6 +611,9 @@ class CamillaDsp {
         $defOptions = $this->DEFAULT_OPTIONS;
         if (key_exists(lcfirst($config), $defOptions)) {
         	$description = $defOptions[lcfirst($config)];
+        	if (lcfirst($config) == 'custom') {
+        		$description .= '. ' . $this->getWorkingConfigInfo();
+        	}
         } else {
             $ext = substr($config, -4) != '.yml' ? '.yml' : '';
         	$parsedConfig = yaml_parse_file($this->CAMILLA_CONFIG_DIR . '/configs/' . $config . $ext);
@@ -609,6 +624,19 @@ class CamillaDsp {
 			}
         }
         return $description;
+    }
+
+    // What the Custom setting plays: working_config.yml is left as it is
+    function getWorkingConfigInfo() {
+        $workingConfig = $this->CAMILLAGUI_WORKING_CONGIG;
+        if (is_link($workingConfig)) {
+            return file_exists($workingConfig) ?
+                'Currently uses: ' . basename(readlink($workingConfig), '.yml') :
+                'working_config.yml points to a missing file';
+        } else if (is_file($workingConfig)) {
+            return 'Currently uses: its own working_config.yml';
+        }
+        return 'working_config.yml is missing, select a configuration first';
     }
 
     function updCDSPConfig($newMode, $currentMode, $cdsp) {

@@ -16,16 +16,21 @@
 ################################################################################
 
 Security
-- UPD:
+- UPD: Validate btcmd parameter and HTML escape the command output
+- UPD: Remove backup/restore user supplied script option (inherently dangerous)
+- UPD: Sanitize ini values in backup/restore autocfg handlers
 
 Updates
 - UPD: Add program version info to (i) help in Renderer Config
+- UPD: Rework CamillaDSP file management into tables (PR957 @Gjuju)
+- UPD: Activate CamillaDSP configs through one method (PR958 @Gjuju)
 
 Bug fixes
+- FIX: Renderer Resume MPD not waiting for ALSA output to close
 - FIX: System info shows "Not installed" for pibuz
 - FIX: After restore, Soloist is ON but no API key
 - FIX: Recently Added typeerror when no tracks (PR952 @gbh_uk)
-
+- FIX: Clock Radio events are skipped when DST occurs (PR956 @Gjuju)
 
 ################################################################################
 #
