@@ -681,6 +681,10 @@ if (!isset($_SESSION['crossfeed'])) {
 if (!isset($_SESSION['eqfa12p'])) {
 	$_SESSION['eqfa12p'] = 'Off';
 }
+// USB audio hotplug auto-configure
+if (!isset($_SESSION['usb_audio_hotplug'])) {
+	$_SESSION['usb_audio_hotplug'] = '0';
+}
 
 // Cards
 $padLength = 16;
@@ -1927,7 +1931,7 @@ if ($_SESSION['ready_script'] == 'on') {
 			workerLog('worker: Ready-script: CRITICAL ERROR: File /mnt/' . READY_CHIME_URI . ' missing');
 		} else {
 			// NOTE: for non-blocking use '2>&1 &' but this will conflict with autoplay
-			sysCmd(READY_SCRIPT . ' "' . READY_CHIME_URI . '" "' . READY_CHIME_TITLE . '" "' . $_SESSION['ready_script_wait'] . '" 2>&1');
+			sysCmd(READY_SCRIPT . ' "' . READY_CHIME_URI . '" "' . READY_CHIME_TITLE . '" ' . (int)$_SESSION['ready_script_wait'] . ' 2>&1');
 			workerLog('worker: Ready-script: finished');
 		}
 	} else {
@@ -3121,7 +3125,7 @@ function runQueuedJob() {
 					break;
 				}
 			}
-			workerLog('worker: USB audio hotplug: output device ' . $cardNum . ':' . $deviceName);
+			workerLog('worker: USB audio hotplug: Output device ' . $cardNum . ':' . $deviceName);
 			setOutputDevice($cardNum, $deviceName);
 			$_SESSION['w_queueargs'] = '1,0'; // $deviceChange,$mixerChange
 			// Fall through to mpdcfg
@@ -3144,6 +3148,9 @@ function runQueuedJob() {
 			$queueArgs = explode(',', $_SESSION['w_queueargs']);
 			$deviceChange = $queueArgs[0];
 			$mixerChange = $queueArgs[1];
+			if ($mixerChange == 'camilladsp' && $_SESSION['camilladsp'] != 'off') {
+				CamillaDSP::setCDSPVolToKnob();
+			}
 
 			// Start Camilla volume sync if indicated
 			$serviceCmd = CamillaDSP::isMPD2CamillaDSPVolSyncEnabled() ? 'start' : 'stop';
