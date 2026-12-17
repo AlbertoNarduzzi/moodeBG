@@ -1,5 +1,5 @@
 --
--- File generated with SQLiteStudio v3.4.4 on Thu Dec 3 18:22:52 2026
+-- File generated with SQLiteStudio v3.4.4 on Tue Dec 15 17:54:29 2026
 --
 -- Text encoding used: UTF-8
 --
@@ -258,7 +258,7 @@ INSERT INTO cfg_plugin (id, component, type, plugin, version) VALUES (1, 'camill
 INSERT INTO cfg_plugin (id, component, type, plugin, version) VALUES (2, 'peppydisplay', 'moode-meters', 'v5-moode-meters', '5.0.0');
 INSERT INTO cfg_plugin (id, component, type, plugin, version) VALUES (3, 'renderer', 'airplay', 'v5-shairport-sync', '5.6.2-3moode1');
 INSERT INTO cfg_plugin (id, component, type, plugin, version) VALUES (4, 'renderer', 'spotify-connect', 'v8-librespot', '0.8.0-1moode1');
-INSERT INTO cfg_plugin (id, component, type, plugin, version) VALUES (5, 'renderer', 'qobuz-connect', 'v2-pibuz', '2.9.0-1moode1');
+INSERT INTO cfg_plugin (id, component, type, plugin, version) VALUES (5, 'renderer', 'qobuz-connect', 'v2-pibuz', '2.10.0-1moode1');
 INSERT INTO cfg_plugin (id, component, type, plugin, version) VALUES (6, 'system', 'nqptp', 'v1-nqptp', '1.2.9-1moode1');
 INSERT INTO cfg_plugin (id, component, type, plugin, version) VALUES (7, 'renderer', 'soloist', 'v1-soloist', '1.3.10');
 
@@ -401,8 +401,8 @@ INSERT INTO cfg_radio (id, station, name, type, logo, genre, broadcaster, langua
 INSERT INTO cfg_radio (id, station, name, type, logo, genre, broadcaster, language, country, region, bitrate, format, geo_fenced, home_page, monitor) VALUES (112, 'http://mscp3.live-streams.nl:8250/class-high.aac', 'Naim Classical', 'r', 'local', 'Classical', 'Naim', 'English', 'United Kingdom', 'Europe', '320', 'AAC', 'No', '', 'No');
 INSERT INTO cfg_radio (id, station, name, type, logo, genre, broadcaster, language, country, region, bitrate, format, geo_fenced, home_page, monitor) VALUES (113, 'http://mscp3.live-streams.nl:8340/jazz-high.aac', 'Naim Jazz', 'r', 'local', 'Jazz', 'Naim', 'English', 'United Kingdom', 'Europe', '320', 'AAC', 'No', '', 'No');
 INSERT INTO cfg_radio (id, station, name, type, logo, genre, broadcaster, language, country, region, bitrate, format, geo_fenced, home_page, monitor) VALUES (114, 'http://mscp3.live-streams.nl:8360/high.aac', 'Naim Radio', 'r', 'local', 'Eclectic', 'Naim', 'English', 'United Kingdom', 'Europe', '320', 'AAC', 'No', '', 'No');
-INSERT INTO cfg_radio (id, station, name, type, logo, genre, broadcaster, language, country, region, bitrate, format, geo_fenced, home_page, monitor) VALUES (115, 'http://listen-nme.sharp-stream.com/nme1high.mp3', 'NME 1 - Classic & New Indie Alt', 'r', 'local', 'Indie', 'NME', 'English', 'United Kingdom', 'Europe', '256', 'MP3', 'No', '', 'No');
-INSERT INTO cfg_radio (id, station, name, type, logo, genre, broadcaster, language, country, region, bitrate, format, geo_fenced, home_page, monitor) VALUES (116, 'http://listen-nme.sharp-stream.com/nme2high.mp3', 'NME 2 - New & Upfront Indie Alt', 'r', 'local', 'Indie', 'NME', 'English', 'United Kingdom', 'Europe', '256', 'MP3', 'No', '', 'No');
+INSERT INTO cfg_radio (id, station, name, type, logo, genre, broadcaster, language, country, region, bitrate, format, geo_fenced, home_page, monitor) VALUES (115, 'https://msmn2.co/proxy/mp3high11/stream', 'Solar Radio', 'r', 'local', 'Soul,Jazz-Funk', 'Solar Broadcasting Ltd', 'English', 'United Kingdom', 'Europe', '128', 'MP3', 'No', '', 'No');
+INSERT INTO cfg_radio (id, station, name, type, logo, genre, broadcaster, language, country, region, bitrate, format, geo_fenced, home_page, monitor) VALUES (116, 'OFFLINE', 'NME 2 - New & Upfront Indie Alt', 'r', 'local', 'Indie', 'NME', 'English', 'United Kingdom', 'Europe', '256', 'MP3', 'No', '', 'No');
 INSERT INTO cfg_radio (id, station, name, type, logo, genre, broadcaster, language, country, region, bitrate, format, geo_fenced, home_page, monitor) VALUES (117, 'http://icecast.omroep.nl/radio4-bb-mp3', 'NPO Klassiek', 'r', 'local', 'Classical', 'NPO', 'Dutch', 'Netherlands', 'Europe', '192', 'MP3', 'No', '', 'No');
 INSERT INTO cfg_radio (id, station, name, type, logo, genre, broadcaster, language, country, region, bitrate, format, geo_fenced, home_page, monitor) VALUES (118, 'http://icecast.omroep.nl/radio1-bb-aac', 'NPO Radio 1', 'r', 'local', 'News', 'NPO', 'Dutch', 'Netherlands', 'Europe', '64', 'AAC', 'No', '', 'No');
 INSERT INTO cfg_radio (id, station, name, type, logo, genre, broadcaster, language, country, region, bitrate, format, geo_fenced, home_page, monitor) VALUES (119, 'http://icecast.omroep.nl/radio2-bb-aac', 'NPO Radio 2', 'r', 'local', 'Pop, Dance, Oldies, Rock', 'NPO', 'Dutch', 'Netherlands', 'Europe', '64', 'AAC', 'No', '', 'No');
