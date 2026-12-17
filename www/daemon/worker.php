@@ -846,6 +846,9 @@ if ($cards[$_SESSION['cardnum']] == ALSA_EMPTY_CARD) {
 if (!isset($_SESSION['camilladsp_volume_range'])) {
 	$_SESSION['camilladsp_volume_range'] = '60';
 }
+if (!isset($_SESSION['usb_otg_mode'])) {
+	$_SESSION['usb_otg_mode'] = '0';
+}
 $cdsp = new CamillaDsp($_SESSION['camilladsp'], $_SESSION['cardnum'], $_SESSION['camilladsp_quickconv']);
 $cdsp->selectConfig($_SESSION['camilladsp']);
 if ($_SESSION['cdsp_fix_playback'] == 'Yes' ) {
@@ -858,6 +861,7 @@ workerLog('worker: CamillaDSP:    ' . rtrim($_SESSION['camilladsp'], '.yml'));
 workerLog('worker: CDSP formats:  ' . 'C:' . $cdspCaptureFormat . ', P:' . $cdspPlaybackFormat);
 workerLog('worker: CDSP volume:   ' . CamillaDSP::getCDSPVol() . 'dB');
 workerLog('worker: CDSP volrange: ' . $_SESSION['camilladsp_volume_range'] . 'dB');
+workerLog('worker: CDSP usb otg:  ' . ($_SESSION['usb_otg_mode'] == '1' ? 'on' : 'off'));
 
 //----------------------------------------------------------------------------//
 workerLog('worker: --');
@@ -2605,11 +2609,11 @@ function chkClockRadio($lastCheck, $now) {
 			workerLog('worker: CRITICAL ERROR: chkClockRadio(): Connection to MPD failed');
 		} else {
 			// Check the Queue
-			sendMpdCmd($sock, 'playlistfind file ' . '"' . $_SESSION['clkradio_item'] . '"');
+			sendMpdCmd($sock, 'playlistfind file ' . '"' . escapeDblQuotes($_SESSION['clkradio_item']) . '"');
 			$resp = readMpdResp($sock);
 			if (rtrim($resp) == 'OK') {
 				// Not in the Queue so add it to the end
-				sendMpdCmd($sock, 'addid ' . '"' . $_SESSION['clkradio_item'] . '"');
+				sendMpdCmd($sock, 'addid ' . '"' . escapeDblQuotes($_SESSION['clkradio_item']) . '"');
 				$resp = readMpdResp($sock);
 				$mpdCmd = 'playid ' . parseMpdRespAsArray($resp)['Id'];
 			} else {
@@ -3112,7 +3116,7 @@ function runQueuedJob() {
 				$_SESSION['usb_audio_prev'] = array_slice($prevDevices, -8);
 			} else {
 				// Switch back to the most recent previous device still present if the current one was unplugged
-				if (getAlsaCardNumForDevice($_SESSION['adevname']) != ALSA_EMPTY_CARD) {
+				if ($queueArgs[1] != $_SESSION['cardnum']) {
 					break;
 				}
 				$cardNum = ALSA_EMPTY_CARD;
@@ -3308,6 +3312,10 @@ function runQueuedJob() {
 		case 'mpd_httpd_local_audio':
 			$cmd = $_SESSION['w_queueargs'] == '1' ? 'enable' : 'disable';
 			sysCmd('mpc ' . $cmd . ' "' . ALSA_DEFAULT . '"');
+			break;
+		// CamillaDSP jobs
+		case 'usb_otg_mode':
+			updBootConfigTxt('upd_usb_otg_mode', $_SESSION['w_queueargs']);
 			break;
 		// Equalizers/DSP
 		case 'alsaequal':
