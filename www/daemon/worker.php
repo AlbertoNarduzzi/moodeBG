@@ -934,7 +934,7 @@ if ($_SESSION['cdsp_fix_playback'] == 'Yes' ) {
 $cdspCaptureFormat = $cdsp->getCamillaDspFormat('capture');
 $cdspPlaybackFormat = $cdsp->getCamillaDspFormat('playback');
 unset($cdsp);
-workerLog('worker: CamillaDSP:    ' . rtrim($_SESSION['camilladsp'], '.yml'));
+workerLog('worker: CamillaDSP:    ' . str_replace('.yml', '', $_SESSION['camilladsp']));
 workerLog('worker: CDSP formats:  ' . 'C:' . $cdspCaptureFormat . ', P:' . $cdspPlaybackFormat);
 workerLog('worker: CDSP volume:   ' . CamillaDSP::getCDSPVol() . 'dB');
 workerLog('worker: CDSP volrange: ' . $_SESSION['camilladsp_volume_range'] . 'dB');
@@ -4282,8 +4282,8 @@ function runQueuedJob() {
 				break;
 			}
 
-			sysCmd('chmod 0777 "' . RADIO_LOGOS_ROOT . escapeshellarg($name) . '"*');
-			sysCmd('chmod 0777 "' . RADIO_LOGOS_ROOT . 'thumbs/' . escapeshellarg($name) . '"*');
+			sysCmd('chmod 0777 ' . escapeshellarg(RADIO_LOGOS_ROOT . $name) . '*');
+			sysCmd('chmod 0777 ' . escapeshellarg(RADIO_LOGOS_ROOT . 'thumbs/' . $name) . '*');
 			break;
 
 		// Other jobs
