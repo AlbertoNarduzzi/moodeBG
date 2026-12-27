@@ -4127,7 +4127,7 @@ function runQueuedJob() {
 			if ($_SESSION['w_queueargs'] == 1) {
 				startLcdUpdater();
 			} else {
-				sysCmd('killall lcdup.sh > /dev/null 2>&1');
+				sysCmd('killall lcd-updater.sh > /dev/null 2>&1');
  				sysCmd('killall inotifywait > /dev/null 2>&1');
 			}
 			break;
@@ -4282,8 +4282,8 @@ function runQueuedJob() {
 				break;
 			}
 
-			sysCmd('chmod 0777 "' . RADIO_LOGOS_ROOT . $name . '"*');
-			sysCmd('chmod 0777 "' . RADIO_LOGOS_ROOT . 'thumbs/' . $name . '"*');
+			sysCmd('chmod 0777 "' . RADIO_LOGOS_ROOT . escapeshellarg($name) . '"*');
+			sysCmd('chmod 0777 "' . RADIO_LOGOS_ROOT . 'thumbs/' . escapeshellarg($name) . '"*');
 			break;
 
 		// Other jobs

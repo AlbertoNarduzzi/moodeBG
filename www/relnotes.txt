@@ -11,17 +11,20 @@
 
 ################################################################################
 #
-# 2026-MM-DD moOde 10.3.9 (Trixie)
+# 2026-12-26 moOde 10.3.9 (Trixie)
 #
 ################################################################################
 
 New features
-- NEW: Headbox control panel for CamillaDSP
+- NEW: Headbox 0.7.3 custom control panel for CamillaDSP
 
 Packages
-- UPD: MPD 0.25.2-1moode1
-- UPD: pibuz 2.10.0-1moode1
-- UPD: shairport-sync 5.8.2-1moode1
+- UPD: MPD				0.25.2-1moode1
+- UPD: Pibuz			2.10.0-1moode1 (user install)
+- UPD: Shairport-sync	5.8.2-1moode1
+- UPD: Mpd2cdspvolume	3.0.0-1moode1
+- UPD: Alsa-lib			1.2.14-1+rpt1moode3
+- UPD: CamillaDSP		5.0.0-beta.3
 
 Security
 - UPD: Validate btcmd parameter and HTML escape the command output
@@ -31,22 +34,25 @@ Security
 - UPD: Pass the autocfg names and the ready-script wait as plain shell arguments (PR964 @Gjuju)
 - UPD: Radio Browser: only fetch station logos from public addresses (PR962 @Gjuju)
 - UPD: Escape quoted names sent to MPD (PR971 @gbh-uk, PR973 @Gjuju)
-- UPD: Block newline in chkValue() regex
+- UPD: Add newline to the regex pattern in chkValue() that handles shell characters
+- UPD: Add validation for post variables that end up as args in syscmd()
 
 Radio stations
 - NEW: Solar Radio
 - DEL: NME 1 & 2 (not broadcasting)
 
 Updates
+- UPD: Add volume sync from CamillaDSP to MPD via mpd2cdspvolume 3
 - UPD: Add support for Browsers without screen.orientation (PR970 @Gjuju)
 - UPD: Add program version info to (i) help in Renderer Config
+- UPD: Add DiskSubtitle tag to Library Tag view and Audio Info (@wlowes)
+- UPD: Add Prefs option for metadata under cover art in CoverView wide (@nagras)
 - UPD: Rework CamillaDSP file management into tables (PR957 @Gjuju)
 - UPD: Activate CamillaDSP configs through one method (PR958 @Gjuju)
 - UPD: Escape the Bluetooth controller output shown in blu-config (PR966 @Gjuju)
 - UPD: Check station names read from an import archive (PR965 @Gjuju)
 - UPD: Restore only the entries a backup writes (PR963 @Gjuju)
-- UPD: Add DiskSubtitle tag to Library Tag view and Audio Info (@wlowes)
-- UPD: Add Prefs option for metadata under cover art in CoverView wide (@nagras)
+- UPD: Bump to v6-moode-meters (includes Classic Phase Linear)
 
 Bug fixes
 - FIX: Renderer Resume MPD not waiting for ALSA output to close
@@ -59,6 +65,7 @@ Bug fixes
 - FIX: Args passed to the shell in moodeutl not escaped (PR986 @Gjuju)
 - FIX: Part count check in detectSMBVersion() (PR984 @Gjuju)
 - FIX: Unset and misread values in sysinfo.sh (PR981 @Gjuju)
+- FIX: LCD updater remains on after being turned off (PR988 @Gjuju)
 - FIX: CPU load cap and cache option help in moodeutl (PR978 @akshaytheflash)
 
 ################################################################################
