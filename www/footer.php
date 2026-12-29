@@ -23,7 +23,7 @@
 		</p>
 		<h5>Release Information</h5>
 		<ul>
-			<li>Release: 10.3.9 2026-12-27</li> <!-- NOTE: getMoodeRel() parses this  -->
+			<li>Release: 10.3.9 2026-12-28</li> <!-- NOTE: getMoodeRel() parses this  -->
 			<li>Maintainer: Tim Curtis &copy; 2014</li>
 			<li>Documentation: <a class="moode-about-link target-blank-link" href="./relnotes.txt" target="_blank">View</a> release notes,&nbsp<a class="moode-about-link target-blank-link" href="https://github.com/moode-player/docs/blob/main/setup_guide.md#setup-guide-" target="_blank">View</a> setup guide</li>
 			<li>Contributors:  <a class="moode-about-link target-blank-link" href="./CONTRIBS.html" target="_blank">View</a> contributors</li>
@@ -154,6 +154,19 @@
 	</div>
 	<div class="modal-footer">
 		<button aria-label="Cancel" class="btn singleton" data-dismiss="modal">Cancel</button>
+	</div>
+</div>
+
+<!-- HEADBOX -->
+<!-- NOTE: Must be before reconnect so that reconnect is shown on top of it -->
+<div id="headbox-overlay" class="headbox" role="dialog" aria-label="Headbox" style="display:none;">
+	<div class="headbox-header">
+		<span class="headbox-title"><img class="headbox-logo" alt="" style="display:none;">Headbox</span>
+		<button type="button" class="headbox-popout" aria-label="Open in own window" title="Open in own window"><i class="fa-solid fa-sharp fa-arrow-up-right-from-square"></i></button>
+		<button type="button" class="headbox-close" aria-label="Close" title="Close"><i class="fa-solid fa-sharp fa-xmark"></i></button>
+	</div>
+	<div class="headbox-body">
+		<div class="headbox-msg" style="display:none;"><span></span><button type="button" class="headbox-retry">Retry</button></div>
 	</div>
 </div>
 
