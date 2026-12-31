@@ -49,6 +49,7 @@ switch ($_GET['cmd']) {
 		$stPls = $_POST['path'];
 		$stName = substr($_POST['path'], 6, -4); // Trim RADIO/ and .pls
 		deleteStation($stName, $stPls);
+		sendFECmd('radio_stations_updated');
 		break;
 	case 'get_stations':
 		echo json_encode(getStations());
@@ -87,7 +88,11 @@ if (isset($sock) && $sock !== false) {
 
 // Return list of stations
 function getStations() {
-	return sqlRead('cfg_radio', sqlConnect(), 'all');
+	$stations = sqlRead('cfg_radio', sqlConnect(), 'all');
+	foreach ($stations as &$station) {
+		$station['logo_time'] = @filemtime(RADIO_LOGOS_ROOT . 'thumbs/' . $station['name'] . '.jpg');
+	}
+	return $stations;
 }
 
 // Return station metadata
@@ -250,7 +255,7 @@ function putStationCover($stName) {
 		sysCmd('cp ' . escapeshellarg($defaultImage) . ' ' . escapeshellarg($stCoverImageThmSm));
 	}
 
-	sendFECmd('set_cover_image0'); // Hide spinner
+	sendFECmd('radio_stations_updated'); // Hide spinner, refresh stations
 }
 
 // Delete station file, cover image, session var and SQL row

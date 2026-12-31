@@ -10,10 +10,19 @@ require_once __DIR__ . '/sql.php';
 
 const MQTT_CONF = '/etc/mqtt-bridge.conf';
 
+// The bridge exits when it has no broker host, and systemd would restart it forever
+function mqttHostIsSet($dbh) {
+	return trim(sqlRead('cfg_mqtt', $dbh, 'host')[0]['value']) != '';
+}
 function startMqtt() {
+	if (!mqttHostIsSet(sqlConnect())) {
+		workerLog('worker: MQTT not started, no broker host in MQTT settings');
+		return false;
+	}
 	cfgMqtt();
 	// Also reloads a bridge still running from before a worker restart
 	sysCmd('systemctl restart mqtt-bridge');
+	return true;
 }
 function stopMqtt() {
 	sysCmd('systemctl stop mqtt-bridge');
@@ -23,7 +32,7 @@ function stopMqtt() {
 // device. The service must be stopped first: it republishes on every connect
 function removeMqtt() {
 	cfgMqtt();
-	return sysCmd('python3 /var/www/daemon/mqtt-bridge.py --remove');
+	return sysCmd('python3 /var/www/daemon/mqtt_bridge.py --remove');
 }
 
 // Write the bridge config from cfg_mqtt

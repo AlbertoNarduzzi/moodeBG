@@ -7,6 +7,7 @@
 
 require_once __DIR__ . '/inc/common.php';
 require_once __DIR__ . '/inc/keyboard.php';
+require_once __DIR__ . '/inc/mqtt.php';
 require_once __DIR__ . '/inc/network.php';
 require_once __DIR__ . '/inc/session.php';
 require_once __DIR__ . '/inc/sql.php';
@@ -33,7 +34,7 @@ chkVariables($_POST, array('fs_smb_pwd'));
 // Auto check for update
 if (isset($_POST['update_updater_auto_check'])) {
 	if (isset($_POST['updater_auto_check']) && $_POST['updater_auto_check'] != $_SESSION['updater_auto_check']) {
-		if (preg_match("/[^A-Za-z]/", $_POST['keyboard']) == 1) {
+		if (preg_match("/[^A-Za-z]/", $_POST['updater_auto_check']) == 1) {
 			$_SESSION['notify']['title'] = NOTIFY_TITLE_ALERT;
 			$_SESSION['notify']['msg'] =  'Invalid input. Only letters are allowed.';
 		} else {
@@ -106,9 +107,9 @@ if (isset($_POST['update_browser_title'])) {
 
 if (isset($_POST['update_time_zone'])) {
 	if (isset($_POST['timezone']) && $_POST['timezone'] != $_SESSION['timezone']) {
-		if (preg_match("/[^A-Za-z\/]/", $_POST['timezone']) == 1) {
+		if (preg_match("/[^A-Za-z0-9\/_-]/", $_POST['timezone']) == 1) {
 			$_SESSION['notify']['title'] = NOTIFY_TITLE_ALERT;
-			$_SESSION['notify']['msg'] =  'Invalid input. Only letters and forward slash are allowed.';
+			$_SESSION['notify']['msg'] =  'Invalid input. Only letters, numbers, forward slash, underscore and hyphen are allowed.';
 		} else {
 			$_SESSION['timezone'] = $_POST['timezone'];
 			submitJob('timezone', $_POST['timezone']);
@@ -117,21 +118,21 @@ if (isset($_POST['update_time_zone'])) {
 }
 
 if (isset($_POST['update_keyboard'])) {
-    if (isset($_POST['keyboard']) && $_POST['keyboard'] != $_SESSION['keyboard']) {
+	if (isset($_POST['keyboard']) && $_POST['keyboard'] != $_SESSION['keyboard']) {
 		if (preg_match("/[^A-Za-z]/", $_POST['keyboard']) == 1) {
 			$_SESSION['notify']['title'] = NOTIFY_TITLE_ALERT;
 			$_SESSION['notify']['msg'] =  'Invalid input. Only letters are allowed.';
 		} else {
 			$_SESSION['keyboard'] = $_POST['keyboard'];
-	        submitJob('keyboard', $_POST['keyboard'], NOTIFY_TITLE_INFO, NOTIFY_MSG_SYSTEM_RESTART_REQD);
+			submitJob('keyboard', $_POST['keyboard'], NOTIFY_TITLE_INFO, NOTIFY_MSG_SYSTEM_RESTART_REQD);
 		}
-    }
+	}
 }
 
 if (isset($_POST['update_reduce_notifications'])) {
-    if (isset($_POST['reduce_notifications']) && $_POST['reduce_notifications'] != $_SESSION['reduce_notifications']) {
+	if (isset($_POST['reduce_notifications']) && $_POST['reduce_notifications'] != $_SESSION['reduce_notifications']) {
 		$_SESSION['reduce_notifications'] = $_POST['reduce_notifications'];
-    }
+	}
 }
 
 // STARTUP OPTIONS
@@ -222,18 +223,18 @@ if (isset($_POST['update_pwrled']) && $_POST['pwrled'] != explode(',', $_SESSION
 }
 // Networking
 if (isset($_POST['p3wifi']) && $_POST['p3wifi'] != $_SESSION['p3wifi']) {
-	if (preg_match("/[^A-Za-z]/", $_POST['p3wifi']) == 1) {
+	if (preg_match("/[^0-9]/", $_POST['p3wifi']) == 1) {
 		$_SESSION['notify']['title'] = NOTIFY_TITLE_ALERT;
-		$_SESSION['notify']['msg'] =  'Invalid input. Only letters are allowed.';
+		$_SESSION['notify']['msg'] =  'Invalid input. Only numbers are allowed.';
 	} else {
 		submitJob('p3wifi', $_POST['p3wifi'], NOTIFY_TITLE_INFO, NOTIFY_MSG_SYSTEM_RESTART_REQD);
 		phpSession('write', 'p3wifi', $_POST['p3wifi']);
 	}
 }
 if (isset($_POST['p3bt']) && $_POST['p3bt'] != $_SESSION['p3bt']) {
-	if (preg_match("/[^A-Za-z]/", $_POST['p3bt']) == 1) {
+	if (preg_match("/[^0-9]/", $_POST['p3bt']) == 1) {
 		$_SESSION['notify']['title'] = NOTIFY_TITLE_ALERT;
-		$_SESSION['notify']['msg'] =  'Invalid input. Only letters are allowed.';
+		$_SESSION['notify']['msg'] =  'Invalid input. Only numbers are allowed.';
 	} else {
 		submitJob('p3bt', $_POST['p3bt'], NOTIFY_TITLE_INFO, NOTIFY_MSG_SYSTEM_RESTART_REQD);
 		phpSession('write', 'p3bt', $_POST['p3bt']);
@@ -594,7 +595,9 @@ $_select['external_antenna_on']  .= "<input type=\"radio\" name=\"external_anten
 $_select['external_antenna_off'] .= "<input type=\"radio\" name=\"external_antenna\" id=\"toggle-external-antenna-2\" value=\"0\" " . (($_SESSION['external_antenna'] == 0) ? "checked=\"checked\"" : "") . $autoClick . ">\n";
 
 // MQTT
-$autoClick = " onchange=\"autoClick('#btn-set-mqtt');\"";
+// Can still be turned off if the host was cleared while on
+$_mqtt_btn_disable = (mqttHostIsSet($dbh) || $_SESSION['mqttsvc'] == '1') ? '' : 'disabled';
+$autoClick = " onchange=\"autoClick('#btn-set-mqtt');\" " . $_mqtt_btn_disable;
 $_select['mqtt_on']  .= "<input type=\"radio\" name=\"mqttsvc\" id=\"toggle-mqtt-1\" value=\"1\" " . (($_SESSION['mqttsvc'] == '1') ? "checked=\"checked\"" : "") . $autoClick . ">\n";
 $_select['mqtt_off'] .= "<input type=\"radio\" name=\"mqttsvc\" id=\"toggle-mqtt-2\" value=\"0\" " . (($_SESSION['mqttsvc'] == '0') ? "checked=\"checked\"" : "") . $autoClick . ">\n";
 
