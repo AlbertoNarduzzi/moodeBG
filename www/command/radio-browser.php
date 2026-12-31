@@ -65,7 +65,7 @@ switch ($cmd) {
 		if ($data === false) {
 			$data = rbApi('/json/countries', array('hidebroken' => 'true'));
 			array_walk_recursive($data, function(&$item) {
-    			$item = str_replace('The ', '', $item);
+				$item = str_replace('The ', '', $item);
 			});
 			usort($data, function($a, $b) {
 				return $a['name'] <=> $b['name'];
@@ -84,7 +84,7 @@ switch ($cmd) {
 		if ($data === false) {
 			$result = sqlQuery("SELECT name, genre FROM cfg_rbgenres", sqlConnect());
 			usort($result, function($a, $b) {
-    			return $a['name'] <=> $b['name'];
+				return $a['name'] <=> $b['name'];
 			});
 			$data = array();
 			foreach ($result as $row) {
@@ -133,6 +133,7 @@ switch ($cmd) {
 					rbEnsureLogo($exName, trim($station['favicon'] ?? ''));
 					rbWritePls($exName, $url);
 				}
+				sendFECmd('radio_stations_updated');
 				$response = array('success' => true, 'message' => 'Station added to Favorites');
 			}
 			break;
@@ -152,6 +153,7 @@ switch ($cmd) {
 			'format' => trim($station['codec'] ?? ''),
 			'home_page' => trim($station['homepage'] ?? '')
 		));
+		sendFECmd('radio_stations_updated');
 		$response = array('success' => true, 'message' => 'Station added to Favorites');
 		break;
 
@@ -184,6 +186,7 @@ switch ($cmd) {
 				rbDeleteStation($row[0]['name']);
 			}
 		}
+		sendFECmd('radio_stations_updated');
 		$response = array('success' => true, 'message' => 'Station has been removed');
 		break;
 
